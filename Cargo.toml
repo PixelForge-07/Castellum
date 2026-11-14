@@ -1,0 +1,17 @@
+[package]
+name = "Castellum"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+slint = "1.18.1"
+getrandom = "0.3.4"
+blake3 = "1.8.7"
+sysinfo = "0.40.1"
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+zeroize = "1.9.1"
+dirs = "7.0.0"
+
+[build-dependencies]
+slint-build = "1.18.1"
