@@ -1,0 +1,665 @@
+import { LineEdit } from "std-widgets.slint";
+
+// Which screen is showing. Add a new entry here for every screen you build.
+export enum Screen { key-setup, create-password, login, main-menu }
+export enum Page { home, access-key, passwords, settings }
+
+// ---- Colors ----
+// Named Theme (not Palette) so it can't clash with the built-in Palette in std-widgets
+global Theme {
+    out property <color> card-border: #c2ebc4;
+    out property <color> field: #f3f5f3;
+    out property <color> accent: #c4f2d0;
+    out property <color> accent-hover: #e0fbe8;
+    out property <color> accent-pressed: #a9e3b9;
+    out property <color> ink: #14201a;
+    out property <color> ink-muted: #14201acc;
+    out property <color> outline: #3b4a40;
+    // main menu
+    out property <color> app-bg: #5c7b6e;
+    out property <color> nav-circle: #89ac8d;
+    out property <color> nav-circle-hover: #a9cdae;
+}
+
+//---- icons ----
+global Icons {
+    out property <image> key: @image-url("../assets/icons/key.svg");
+    out property <image> passwords_lock: @image-url("../assets/icons/passwords_lock.svg");
+    out property <image> settings: @image-url("../assets/icons/settings.svg");
+}
+
+// Radio button with a smooth fade between states
+component RadioDot inherits Rectangle {
+    in property <length> u;
+    in property <bool> selected;
+
+    width: u * 1.9;
+    height: u * 1.9;
+    border-radius: self.width / 2;
+    border-width: u * 0.15;
+    border-color: selected ? Theme.ink : #6f8573;
+    background: #ffffff55;
+    animate border-color { duration: 150ms; }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: parent.width * 0.5;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.ink;
+        opacity: root.selected ? 1 : 0;
+        animate opacity { duration: 150ms; }
+    }
+}
+
+// ======================= SCREEN 1: key setup =======================
+component KeySetupScreen inherits Rectangle {
+    in property <length> u;
+    in-out property <bool> use-custom-key: false;    // false = randomized (default)
+    in-out property <string> custom-key;
+    callback continue-clicked(bool, string);
+
+    init => { focus-sink.focus(); }
+
+    // ---- Focus holder: takes focus away from the text field when it isn't selected ----
+    focus-sink := FocusScope { }
+    TouchArea {
+        clicked => { focus-sink.focus(); }
+    }
+
+    // ---- Card ----
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: u * 25;
+        height: u * 37.5;
+        background: @linear-gradient(180deg, #96b898 0%, #84a587 100%);
+        border-radius: u * 2.2;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: u * 3;
+        drop-shadow-offset-y: u * 1;
+
+        // IMAGE SLOT: key icon
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: u * 1.4;
+            width: u * 12.5;
+            height: u * 5.2;
+            image-fit: contain;
+            source: Icons.key;
+        }
+
+        Text {
+            x: 0; y: u * 7.8;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: "Lets Get Started!";
+            font-size: u * 1.5;
+            color: Theme.ink;
+        }
+
+        Text {
+            x: 0; y: u * 13.4;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: "Start By Making Your Key:";
+            font-size: u * 1.5;
+            color: Theme.ink;
+        }
+
+        // ---- Custom key row ----
+        TouchArea {
+            x: u * 1.5; y: u * 20.3;
+            width: u * 19; height: u * 7.2;
+            clicked => { root.use-custom-key = true; key-input.focus(); }
+        }
+        RadioDot { u: root.u; x: u * 2.15; y: u * 23.4; selected: root.use-custom-key; }
+        Text {
+            x: u * 4.4; y: u * 20.6;
+            text: "Custom Key:";
+            font-size: u * 1.5;
+            color: Theme.ink;
+        }
+        key-input := LineEdit {
+            x: u * 4.4; y: u * 22.8;
+            width: u * 16.2;
+            height: u * 3.2;
+            input-type: password;
+            font-size: u * 1.3;
+            text <=> root.custom-key;
+            opacity: root.use-custom-key ? 1 : 0.6;
+            animate opacity { duration: 150ms; }
+            changed has-focus => {
+                if self.has-focus { root.use-custom-key = true; }
+            }
+        }
+
+        // Scalable placeholder for custom key (the built-in one doesn't follow ui-scale)
+        Text {
+            x: u * 5.6; y: u * 22.8;
+            width: u * 14;
+            height: u * 3.2;
+            vertical-alignment: center;
+            text: "Enter your key";
+            font-size: u * 1.3;
+            color: #5f6f65;
+            visible: root.custom-key == "";
+            opacity: root.use-custom-key ? 1 : 0.6;
+            animate opacity { duration: 150ms; }
+        }
+
+        // ---- Randomized key row ----
+        TouchArea {
+            x: u * 1.5; y: u * 28.2;
+            width: u * 16.5; height: u * 5.2;
+            clicked => { root.use-custom-key = false; focus-sink.focus(); }
+        }
+        RadioDot { u: root.u; x: u * 2.15; y: u * 29.8; selected: !root.use-custom-key; }
+        Text {
+            x: u * 4.4; y: u * 28.5;
+            width: u * 13;
+            wrap: word-wrap;
+            text: "Make Randomized Key";
+            font-size: u * 1.5;
+            color: Theme.ink;
+        }
+        Text {
+            x: u * 4.4; y: u * 32.3;
+            text: "(Safer and Default)";
+            font-size: u * 0.8;
+            color: Theme.ink;
+        }
+
+        // ---- Continue button (round, custom) ----
+        Rectangle {
+            x: parent.width - self.width - u * 0.9;
+            y: parent.height - self.height - u * 0.9;
+            width: u * 5.8;
+            height: u * 5.8;
+            border-radius: self.width / 2;
+            background: arrow-touch.pressed ? Theme.accent-pressed
+                      : arrow-touch.has-hover ? Theme.accent-hover
+                      : Theme.accent;
+            animate background { duration: 150ms; }
+
+            // IMAGE SLOT: arrow icon
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: parent.width * 0.6;
+                height: parent.height * 0.6;
+                image-fit: contain;
+                source: @image-url("../assets/icons/arrow_right.svg");
+            }
+
+            arrow-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.continue-clicked(root.use-custom-key, root.custom-key); }
+            }
+        }
+
+        // ---- Info button (hover to show popup) ----
+        Rectangle {
+            x: parent.width - self.width - u * 1.3;
+            y: u * 1;
+            width: u * 2.6;
+            height: u * 2.6;
+            border-radius: self.width / 2;
+            background: Theme.field;
+
+            // IMAGE SLOT: info icon
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: parent.width * 0.7;
+                height: parent.height * 0.7;
+                image-fit: contain;
+                source: @image-url("../assets/icons/info.svg");
+            }
+
+            info-touch := TouchArea { }
+        }
+
+        // ---- Info popup (declared last so it draws on top) ----
+        Rectangle {
+            x: parent.width - self.width - u * 1.2;
+            y: u * 4;
+            width: u * 19;
+            height: u * 12;
+            background: Theme.field;
+            border-radius: u * 1.4;
+            drop-shadow-color: #00000055;
+            drop-shadow-blur: u * 1.5;
+            drop-shadow-offset-y: u * 0.4;
+            opacity: info-touch.has-hover ? 1 : 0;
+            animate opacity { duration: 150ms; }
+
+            Text {
+                x: u * 1; y: u * 0.8;
+                width: parent.width - u * 2;
+                height: parent.height - u * 1.6;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                font-size: u * 0.75;
+                color: Theme.ink;
+                text: "As Castellum does not use a server and everything is local, your key is essentially your account.\n\nTo transfer your account, the USB encryption feature can encrypt a USB specifically for transfer of all passwords and data. It is recommended you wipe the USB once the transfer is complete.";
+            }
+        }
+    }
+}
+
+// ======================= SCREEN 2: create password =======================
+component PasswordScreen inherits Rectangle {
+    in property <length> u;
+    in property <string> key-text;      // shown only when a random key was generated
+    in property <string> error-text;
+    in property <bool> busy;
+    callback create-clicked(string, string);
+    callback back-clicked();
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: u * 25;
+        height: u * 43;
+        background: @linear-gradient(180deg, #96b898 0%, #84a587 100%);
+        border-radius: u * 2.2;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: u * 3;
+        drop-shadow-offset-y: u * 1;
+
+        // ---- Back ----
+        Text { x: u * 2.2; y: u * 1.8; text: "Back"; font-size: u * 1.2; color: Theme.ink; }
+        TouchArea {
+            x: u * 1.5; y: u * 1.3; width: u * 6; height: u * 3;
+            mouse-cursor: pointer;
+            enabled: !root.busy;
+            clicked => { root.back-clicked(); }
+        }
+
+        Text {
+            x: 0; y: u * 4.2;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: "Create Your Password";
+            font-size: u * 1.8;
+            color: Theme.ink;
+        }
+
+        Text {
+            x: u * 2; y: u * 7.2;
+            width: parent.width - u * 4;
+            height: u * 3;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            text: "You'll need this password to open Castellum on this device.";
+            font-size: u * 1.1;
+            color: Theme.ink;
+        }
+
+        // ---- Key box (random keys only). Read-only, so it can be selected and copied ----
+        if root.key-text != "" : Rectangle {
+            x: u * 2; y: u * 10.8;
+            width: parent.width - u * 4;
+            height: u * 9;
+            background: #ffffff55;
+            border-radius: u * 1;
+
+            Text {
+                x: u * 1; y: u * 0.6;
+                width: parent.width - u * 2;
+                text: "Your key. Save it somewhere safe:";
+                font-size: u * 0.95;
+                color: Theme.ink;
+            }
+            TextInput {
+                x: u * 1; y: u * 2.4;
+                width: parent.width - u * 2;
+                height: parent.height - u * 2.9;
+                read-only: true;
+                wrap: word-wrap;
+                text: root.key-text;
+                font-size: u * 1.15;
+                font-family: "monospace";
+                color: Theme.ink;
+            }
+        }
+
+        // ---- Password fields ----
+        Text { x: u * 2.4; y: u * 20.8; text: "Password:"; font-size: u * 1.3; color: Theme.ink; }
+        pw-input := LineEdit {
+            x: u * 2.4; y: u * 22.6;
+            width: parent.width - u * 4.8;
+            height: u * 3.2;
+            input-type: password;
+            font-size: u * 1.3;
+            enabled: !root.busy;
+        }
+
+        Text { x: u * 2.4; y: u * 26.6; text: "Confirm password:"; font-size: u * 1.3; color: Theme.ink; }
+        confirm-input := LineEdit {
+            x: u * 2.4; y: u * 28.4;
+            width: parent.width - u * 4.8;
+            height: u * 3.2;
+            input-type: password;
+            font-size: u * 1.3;
+            enabled: !root.busy;
+        }
+
+        // ---- Error message ----
+        Text {
+            x: u * 2.4; y: u * 32.3;
+            width: parent.width - u * 4.8;
+            height: u * 2.6;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: root.error-text;
+            font-size: u * 1.0;
+            color: #8a1f17;
+        }
+
+        // ---- Create button ----
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: u * 35.6;
+            width: u * 14;
+            height: u * 4.2;
+            border-radius: self.height / 2;
+            background: create-touch.pressed ? Theme.accent-pressed
+                      : create-touch.has-hover ? Theme.accent-hover
+                      : Theme.accent;
+            opacity: root.busy ? 0.6 : 1;
+            animate background, opacity { duration: 150ms; }
+
+            Text {
+                width: parent.width; height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                text: root.busy ? "Creating..." : "Create";
+                font-size: u * 1.5;
+                color: Theme.ink;
+            }
+            create-touch := TouchArea {
+                enabled: !root.busy;
+                mouse-cursor: pointer;
+                clicked => { root.create-clicked(pw-input.text, confirm-input.text); }
+            }
+        }
+    }
+}
+
+// ======================= LOGIN =======================
+component LoginScreen inherits Rectangle {
+    in property <length> u;
+    in property <string> error-text;
+    in property <bool> busy;
+    callback login-clicked(string);
+
+    init => { pw-input.focus(); }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: u * 25;
+        height: u * 29;
+        background: @linear-gradient(180deg, #96b898 0%, #84a587 100%);
+        border-radius: u * 2.2;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: u * 3;
+        drop-shadow-offset-y: u * 1;
+
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: u * 2;
+            width: u * 10;
+            height: u * 4.2;
+            image-fit: contain;
+            source: Icons.key;
+        }
+
+        Text {
+            x: 0; y: u * 7.6;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: "Welcome Back";
+            font-size: u * 1.8;
+            color: Theme.ink;
+        }
+
+        Text { x: u * 2.4; y: u * 12.6; text: "Password:"; font-size: u * 1.3; color: Theme.ink; }
+        pw-input := LineEdit {
+            x: u * 2.4; y: u * 14.4;
+            width: parent.width - u * 4.8;
+            height: u * 3.2;
+            input-type: password;
+            font-size: u * 1.3;
+            enabled: !root.busy;
+            accepted => { root.login-clicked(self.text); }   // Enter key submits
+        }
+
+        Text {
+            x: u * 2.4; y: u * 18.4;
+            width: parent.width - u * 4.8;
+            height: u * 2.6;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: root.error-text;
+            font-size: u * 1.0;
+            color: #8a1f17;
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: u * 21.6;
+            width: u * 14;
+            height: u * 4.2;
+            border-radius: self.height / 2;
+            background: login-touch.pressed ? Theme.accent-pressed
+                      : login-touch.has-hover ? Theme.accent-hover
+                      : Theme.accent;
+            opacity: root.busy ? 0.6 : 1;
+            animate background, opacity { duration: 150ms; }
+
+            Text {
+                width: parent.width; height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                text: root.busy ? "Unlocking..." : "Unlock";
+                font-size: u * 1.5;
+                color: Theme.ink;
+            }
+            login-touch := TouchArea {
+                enabled: !root.busy;
+                mouse-cursor: pointer;
+                clicked => { root.login-clicked(pw-input.text); }
+            }
+        }
+    }
+}
+
+// ======================= SCREEN 3: main menu =======================
+component NavButton inherits Rectangle {
+    in property <length> u;
+    in property <bool> active;
+    in property <image> icon;
+    in property <float> icon-scale: 0.55;
+    callback clicked();
+
+    width: u * 6.2;
+    height: u * 6.2;
+    border-radius: self.width / 2;
+    background: root.active ? Theme.accent
+              : nav-touch.pressed ? Theme.accent-pressed
+              : nav-touch.has-hover ? Theme.nav-circle-hover
+              : Theme.nav-circle;
+    animate background { duration: 150ms; }
+
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: parent.width * root.icon-scale;
+        height: parent.height * root.icon-scale;
+        image-fit: contain;
+        source: root.icon;
+    }
+
+    nav-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component NavLabel inherits Rectangle {
+    in property <length> u;
+    in property <string> label;
+    in property <string> hint;
+
+    width: u * 30;
+    height: u * 6.2;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: u * 0.2;
+
+        Text { text: root.label; font-size: u * 1.8; color: Theme.ink; }
+        if root.hint != "" : Text { text: root.hint; font-size: u * 0.9; color: Theme.ink-muted; }
+    }
+}
+
+component MainMenuScreen inherits Rectangle {
+    in property <length> u;
+    in-out property <Page> page: Page.home;
+    in property <bool> show-labels: true;
+    callback access-key-clicked();
+    callback passwords-clicked();
+    callback settings-clicked();
+
+    // Even spacing
+    property <length> pad: u * 1.3;      // top and bottom padding inside the sidebar
+    property <length> pitch: u * 7.9;    // distance between the tops of neighbouring circles
+    property <length> side-w: u * 11;
+
+    background: Theme.app-bg;
+
+    // ---- Sidebar ----
+    Rectangle {
+        x: 0; y: 0;
+        width: root.side-w;
+        height: root.pad * 2 + u * 6.2 + root.pitch * 2;
+        background: @linear-gradient(180deg, #4b7153 0%, #3e5f45 100%);
+        border-bottom-right-radius: u * 2.2;
+        drop-shadow-color: #00000055;
+        drop-shadow-blur: u * 2;
+        drop-shadow-offset-x: u * 0.3;
+        drop-shadow-offset-y: u * 0.5;
+    }
+
+    // ---- Buttons ----
+    NavButton {
+        u: root.u;
+        x: (root.side-w - self.width) / 2;
+        y: root.pad;
+        active: root.page == Page.access-key;
+        icon: Icons.key;
+        icon-scale: 0.72;
+        clicked => { root.page = Page.access-key; root.access-key-clicked(); }
+    }
+    NavButton {
+        u: root.u;
+        x: (root.side-w - self.width) / 2;
+        y: root.pad + root.pitch;
+        active: root.page == Page.passwords;
+        icon: Icons.passwords_lock;
+        clicked => { root.page = Page.passwords; root.passwords-clicked(); }
+    }
+    NavButton {
+        u: root.u;
+        x: (root.side-w - self.width) / 2;
+        y: root.pad + root.pitch * 2;
+        active: root.page == Page.settings;
+        icon: Icons.settings;
+        clicked => { root.page = Page.settings; root.settings-clicked(); }
+    }
+
+    // ---- Labels (beside each button) ----
+    if root.show-labels : NavLabel {
+        u: root.u;
+        x: root.side-w + root.u * 1;
+        y: root.pad;
+        label: "Access Key";
+    }
+    if root.show-labels : NavLabel {
+        u: root.u;
+        x: root.side-w + root.u * 1;
+        y: root.pad + root.pitch;
+        label: "Passwords List";
+    }
+    if root.show-labels : NavLabel {
+        u: root.u;
+        x: root.side-w + root.u * 1;
+        y: root.pad + root.pitch * 2;
+        label: "Settings";
+    }
+}
+// ======================= WINDOW: picks which screen shows =======================
+export component MainWindow inherits Window {
+    title: "Castellum";
+
+    // Starting size only. Everything inside scales with the window.
+    preferred-width: 960px;
+    preferred-height: 540px;
+    min-width: 480px;
+    min-height: 270px;
+
+    background: @linear-gradient(180deg, #4f6a64 0%, #4f6a64 65%, #222e2c 100%);
+
+    // ---- Public API for Rust ----
+    in property <float> ui-scale: 1.0;               // future resolution/zoom setting
+    in-out property <Screen> screen: Screen.key-setup;
+    in property <string> display-key;                // set from Rust for random keys
+    in property <string> error-text;
+    in property <bool> busy;
+    callback continue-clicked(bool, string);
+    callback create-clicked(string, string);
+    callback login-clicked(string);
+    callback back-clicked();
+
+    // ---- Layout unit: 1% of window width (kept to 16:9 so it never overflows) ----
+    property <length> u: min(self.width, self.height * 16 / 9) / 100 * ui-scale;
+
+    if root.screen == Screen.key-setup : KeySetupScreen {
+        width: parent.width;
+        height: parent.height;
+        u: root.u;
+        continue-clicked(custom, k) => { root.continue-clicked(custom, k); }
+    }
+
+    if root.screen == Screen.create-password : PasswordScreen {
+        width: parent.width;
+        height: parent.height;
+        u: root.u;
+        key-text: root.display-key;
+        error-text: root.error-text;
+        busy: root.busy;
+        create-clicked(pw, confirm) => { root.create-clicked(pw, confirm); }
+        back-clicked => { root.back-clicked(); }
+    }
+
+    if root.screen == Screen.login : LoginScreen {
+        width: parent.width;
+        height: parent.height;
+        u: root.u;
+        error-text: root.error-text;
+        busy: root.busy;
+        login-clicked(pw) => { root.login-clicked(pw); }
+    }
+
+    if root.screen == Screen.main-menu : MainMenuScreen {
+        width: parent.width;
+        height: parent.height;
+        u: root.u;
+    }
+}
