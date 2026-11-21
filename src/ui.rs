@@ -11,6 +11,17 @@ const MIN_PASSWORD_LEN: usize = 12;
 pub fn run() -> Result<(), slint::PlatformError> {
     let window = MainWindow::new()?;
 
+    // TEMPORARY: sample rows to check the layout and scrolling. Delete once real storage exists.
+    let sample: Vec<PasswordEntry> = (1..=20)
+        .map(|i| PasswordEntry {
+            website: format!("example-site-{i}.com").into(),
+            username: format!("user_{i}").into(),
+            password: format!("not-a-real-password-{i}").into(),
+        })
+        .collect();
+
+    window.set_passwords(slint::ModelRc::new(slint::VecModel::from(sample)));
+
     // Returning user: ask for the password. No vault yet: start at key setup (the default).
     if vault::vault_exists() {
         window.set_screen(Screen::Login);
@@ -144,6 +155,26 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 w.set_display_key("".into());
                 w.set_error_text("".into());
                 w.set_screen(Screen::KeySetup);
+            }
+        });
+    }
+
+    // ---- Access key page: show or hide the key ----
+    {
+        let weak = window.as_weak();
+        let session = session.clone();
+        window.on_toggle_key_visibility(move || {
+            let Some(w) = weak.upgrade() else { return };
+
+            // Already showing? Hide it.
+            if !w.get_access_key_text().is_empty() {
+                w.set_access_key_text("".into());
+                return;
+            }
+
+            // The vault key only exists in `session` after a successful login
+            if let Some(key) = session.lock().unwrap().as_ref() {
+                w.set_access_key_text(vault::format_key_wide(key).into());
             }
         });
     }

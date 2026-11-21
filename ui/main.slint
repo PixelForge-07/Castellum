@@ -1,4 +1,4 @@
-import { LineEdit } from "std-widgets.slint";
+import { LineEdit, ListView } from "std-widgets.slint";
 
 // Which screen is showing. Add a new entry here for every screen you build.
 export enum Screen { key-setup, create-password, login, main-menu }
@@ -15,17 +15,26 @@ global Theme {
     out property <color> ink: #14201a;
     out property <color> ink-muted: #14201acc;
     out property <color> outline: #3b4a40;
-    // main menu
     out property <color> app-bg: #5c7b6e;
     out property <color> nav-circle: #89ac8d;
     out property <color> nav-circle-hover: #a9cdae;
+    out property <color> on-dark: #e8f3ea;
+    out property <color> warning: #ffb4a8;
 }
 
 //---- icons ----
 global Icons {
     out property <image> key: @image-url("../assets/icons/key.svg");
-    out property <image> passwords_lock: @image-url("../assets/icons/passwords_lock.svg");
+    out property <image> passwords-lock: @image-url("../assets/icons/passwords_lock.svg");
     out property <image> settings: @image-url("../assets/icons/settings.svg");
+    out property <image> usb: @image-url("../assets/icons/usb.svg");
+    out property <image> eye-closed: @image-url("../assets/icons/eye_closed.svg");
+    out property <image> eye-open: @image-url("../assets/icons/eye_open.svg");
+    out property <image> arrow-right: @image-url("../assets/icons/arrow_right.svg");
+    out property <image> magnifier: @image-url("../assets/icons/magnifier.svg");
+    out property <image> plus: @image-url("../assets/icons/plus.svg");
+    out property <image> copy: @image-url("../assets/icons/copy.svg");
+
 }
 
 // Radio button with a smooth fade between states
@@ -53,7 +62,7 @@ component RadioDot inherits Rectangle {
     }
 }
 
-// ======================= SCREEN 1: key setup =======================
+// ======================= key setup =======================
 component KeySetupScreen inherits Rectangle {
     in property <length> u;
     in-out property <bool> use-custom-key: false;    // false = randomized (default)
@@ -190,7 +199,7 @@ component KeySetupScreen inherits Rectangle {
                 width: parent.width * 0.6;
                 height: parent.height * 0.6;
                 image-fit: contain;
-                source: @image-url("../assets/icons/arrow_right.svg");
+                source: Icons.arrow-right;
             }
 
             arrow-touch := TouchArea {
@@ -249,7 +258,309 @@ component KeySetupScreen inherits Rectangle {
     }
 }
 
-// ======================= SCREEN 2: create password =======================
+// ======================= PAGE: passwords =======================
+export struct PasswordEntry {
+    website: string,
+    username: string,
+    password: string,
+}
+
+component CopyButton inherits Rectangle {
+    in property <length> u;
+    callback clicked();
+
+    width: u * 2.6;
+    height: u * 2.6;
+    border-radius: u * 0.6;
+    background: copy-touch.pressed ? #00000030
+              : copy-touch.has-hover ? #00000018
+              : transparent;
+    animate background { duration: 150ms; }
+
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: parent.width * 0.62;
+        height: parent.height * 0.62;
+        image-fit: contain;
+        source: Icons.copy;
+    }
+
+    copy-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component PasswordRow inherits Rectangle {
+    in property <length> u;
+    in property <length> list-w;
+    in property <string> website;
+    in property <string> username;
+    in property <string> secret;
+    callback copy-username-clicked();
+    callback copy-password-clicked();
+
+    property <bool> revealed: false;
+    property <length> c1: list-w * 0.34;     // end of the website column
+    property <length> c2: list-w * 0.32;     // width of the username column
+
+    width: list-w;
+    height: u * 4.6;                         // the extra height is the gap between rows
+
+    Rectangle {
+        y: u * 0.6;
+        width: parent.width;
+        height: u * 3.4;
+        background: Theme.nav-circle;
+        border-radius: self.height / 2;
+
+        // ---- website ----
+        Text {
+            x: u * 1; y: 0;
+            width: root.c1 - u * 2;
+            height: parent.height;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+            text: root.website;
+            font-size: u * 1.3;
+            color: Theme.ink;
+        }
+        Rectangle {
+            x: root.c1; y: parent.height * 0.2;
+            width: u * 0.12; height: parent.height * 0.6;
+            background: Theme.ink-muted;
+        }
+
+        // ---- username + its copy button ----
+        Text {
+            x: root.c1 + u * 1; y: 0;
+            width: root.c2 - u * 4.8;
+            height: parent.height;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+            text: root.username;
+            font-size: u * 1.3;
+            color: Theme.ink;
+        }
+        CopyButton {
+            u: root.u;
+            x: root.c1 + root.c2 - u * 3.4;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.copy-username-clicked(); }
+        }
+        Rectangle {
+            x: root.c1 + root.c2; y: parent.height * 0.2;
+            width: u * 0.12; height: parent.height * 0.6;
+            background: Theme.ink-muted;
+        }
+
+        // ---- eye + password + its copy button ----
+        Rectangle {
+            x: root.c1 + root.c2 + u * 1;
+            y: (parent.height - self.height) / 2;
+            width: u * 3.4; height: u * 2.6;
+            border-radius: u * 0.8;
+            background: eye-touch.has-hover ? #00000018 : transparent;
+            animate background { duration: 150ms; }
+
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: u * 2.4;
+                height: u * 2.4;
+                image-fit: contain;
+                source: root.revealed ? Icons.eye-open : Icons.eye-closed;
+            }
+
+            eye-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.revealed = !root.revealed; }
+            }
+        }
+        Text {
+            x: root.c1 + root.c2 + u * 5; y: 0;
+            width: root.list-w - root.c1 - root.c2 - u * 9;
+            height: parent.height;
+            vertical-alignment: center;
+            overflow: elide;
+            text: root.revealed ? root.secret : "***************";
+            font-size: u * 1.3;
+            color: Theme.ink;
+        }
+        CopyButton {
+            u: root.u;
+            x: root.list-w - u * 3.4;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.copy-password-clicked(); }
+        }
+    }
+}
+
+component PasswordsPage inherits Rectangle {
+    in property <length> u;
+    in property <[PasswordEntry]> passwords;
+    in-out property <string> search-text;
+    callback search-changed(string);
+    callback add-clicked();
+    callback copy-username-clicked(int);
+    callback copy-password-clicked(int);
+
+    property <length> inset: u * 3.5;                    // space between card edge and rows
+    property <length> list-w: root.width - inset * 2;    // width of every row and header
+    property <length> card-y: u * 10.6;
+    property <length> add-w: u * 17;
+
+    // Takes focus away from the search box when you click empty space
+    focus-sink := FocusScope { }
+    TouchArea { clicked => { focus-sink.focus(); } }
+    init => { focus-sink.focus(); }
+
+    // ---- Top bar: search ----
+    Rectangle {
+        x: 0; y: u * 1.4;
+        width: root.width - root.add-w - u * 1.5;
+        height: u * 4.4;
+        background: Theme.nav-circle;
+        border-radius: self.height / 2;
+
+        Image {
+            x: u * 1.4;
+            y: (parent.height - self.height) / 2;
+            width: u * 2.2; height: u * 2.2;
+            image-fit: contain;
+            source: Icons.magnifier;
+        }
+
+        if root.search-text == "" : Text {
+            x: u * 4.8; y: 0;
+            height: parent.height;
+            vertical-alignment: center;
+            text: "Search passwords";
+            font-size: u * 1.4;
+            color: Theme.ink-muted;
+        }
+
+        TextInput {
+            x: u * 4.8; y: 0;
+            width: parent.width - u * 6.4;
+            height: parent.height;
+            vertical-alignment: center;
+            text <=> root.search-text;
+            font-size: u * 1.4;
+            color: Theme.ink;
+            edited => { root.search-changed(self.text); }
+        }
+    }
+
+    // ---- Top bar: add password ----
+    Rectangle {
+        x: root.width - self.width;
+        y: u * 1.4;
+        width: root.add-w;
+        height: u * 4.4;
+        border-radius: self.height / 2;
+        background: add-touch.pressed ? Theme.accent-pressed
+                  : add-touch.has-hover ? Theme.accent-hover
+                  : Theme.accent;
+        animate background { duration: 150ms; }
+
+        Image {
+            x: u * 1.6;
+            y: (parent.height - self.height) / 2;
+            width: u * 2; height: u * 2;
+            image-fit: contain;
+            source: Icons.plus;
+        }
+        Text {
+            x: u * 4.4; y: 0;
+            width: parent.width - u * 5.4;
+            height: parent.height;
+            vertical-alignment: center;
+            text: "Add Password";
+            font-size: u * 1.4;
+            color: Theme.ink;
+        }
+        add-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.add-clicked(); }
+        }
+    }
+
+    // ---- Column headers (hidden while the list is empty) ----
+    if root.passwords.length > 0 : Rectangle {
+        x: root.inset; y: u * 7.4;
+        width: root.list-w; height: u * 2.4;
+
+        Text {
+            x: 0; width: root.list-w * 0.34; height: parent.height;
+            horizontal-alignment: center; vertical-alignment: center;
+            text: "Website/App"; font-size: u * 1.7; color: Theme.ink;
+        }
+        Rectangle {
+            x: root.list-w * 0.34; y: parent.height * 0.1;
+            width: u * 0.12; height: parent.height * 0.8;
+            background: Theme.ink-muted;
+        }
+        Text {
+            x: root.list-w * 0.34; width: root.list-w * 0.32; height: parent.height;
+            horizontal-alignment: center; vertical-alignment: center;
+            text: "Username"; font-size: u * 1.7; color: Theme.ink;
+        }
+        Rectangle {
+            x: root.list-w * 0.66; y: parent.height * 0.1;
+            width: u * 0.12; height: parent.height * 0.8;
+            background: Theme.ink-muted;
+        }
+        Text {
+            x: root.list-w * 0.66; width: root.list-w * 0.34; height: parent.height;
+            horizontal-alignment: center; vertical-alignment: center;
+            text: "Password"; font-size: u * 1.7; color: Theme.ink;
+        }
+    }
+
+    // ---- Card ----
+    Rectangle {
+        x: 0; y: root.card-y;
+        width: root.width;
+        height: root.height - root.card-y - u * 1.6;
+        background: @linear-gradient(180deg, #4b7153 0%, #3e5f45 100%);
+        border-radius: u * 3;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: u * 3;
+        drop-shadow-offset-y: u * 1;
+
+        if root.passwords.length == 0 : Text {
+            width: parent.width; height: parent.height;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: "No passwords yet";
+            font-size: u * 2;
+            color: Theme.on-dark;
+        }
+
+        if root.passwords.length > 0 : ListView {
+            x: root.inset;
+            y: u * 1.4;
+            width: parent.width - root.inset - u * 1.2;   // leaves room for the scrollbar
+            height: parent.height - u * 2.8;
+
+            for entry[i] in root.passwords : PasswordRow {
+                u: root.u;
+                list-w: root.list-w;
+                website: entry.website;
+                username: entry.username;
+                secret: entry.password;
+                copy-username-clicked => { root.copy-username-clicked(i); }
+                copy-password-clicked => { root.copy-password-clicked(i); }
+            }
+        }
+    }
+}
+
+// ======================= create password =======================
 component PasswordScreen inherits Rectangle {
     in property <length> u;
     in property <string> key-text;      // shown only when a random key was generated
@@ -480,7 +791,7 @@ component LoginScreen inherits Rectangle {
     }
 }
 
-// ======================= SCREEN 3: main menu =======================
+// ======================= main menu =======================
 component NavButton inherits Rectangle {
     in property <length> u;
     in property <bool> active;
@@ -529,20 +840,234 @@ component NavLabel inherits Rectangle {
     }
 }
 
+// ======================= access key =======================
+
+component AccessKeyPage inherits Rectangle {
+    in property <length> u;
+    in property <string> key-text;      // empty = hidden, otherwise the key is shown
+    callback toggle-clicked();
+    callback usb-clicked();
+
+    width: u * 74;
+    height: u * 37;
+    background: @linear-gradient(180deg, #4b7153 0%, #3e5f45 100%);
+    border-radius: u * 2.2;
+    drop-shadow-color: #00000066;
+    drop-shadow-blur: u * 3;
+    drop-shadow-offset-y: u * 1;
+
+    // IMAGE SLOT: key icon
+    Image {
+        x: u * 7; y: u * 3;
+        width: u * 9; height: u * 9;
+        image-fit: contain;
+        source: Icons.key;
+    }
+
+    // ---- Show / hide toggle ----
+    Rectangle {
+        x: u * 18.1; y: u * 3.1;
+        width: u * 3.6; height: u * 2.8;
+        border-radius: u * 0.8;
+        background: eye-touch.has-hover ? #ffffff26 : transparent;
+        animate background { duration: 150ms; }
+
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: parent.width * 0.8;
+            height: parent.height * 0.8;
+            image-fit: contain;
+            source: root.key-text == "" ? Icons.eye-closed : Icons.eye-open;
+        }
+
+        eye-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.toggle-clicked(); }
+        }
+    }
+
+    // ---- Key field ----
+    Rectangle {
+        x: u * 18.1; y: u * 6.6;
+        width: u * 38; height: u * 4.6;
+        background: Theme.nav-circle;
+        border-radius: u * 1;
+
+        if root.key-text == "" : Text {
+            x: u * 1.2;
+            width: parent.width - u * 2.4;
+            height: parent.height;
+            vertical-alignment: center;
+            text: "********************************";
+            font-size: u * 1.3;
+            color: Theme.ink;
+        }
+
+        // Read-only, so the revealed key can be selected and copied
+        if root.key-text != "" : TextInput {
+            x: u * 1.2;
+            width: parent.width - u * 2.4;
+            height: parent.height;
+            vertical-alignment: center;
+            read-only: true;
+            text: root.key-text;
+            font-size: u * 1.15;
+            font-family: "monospace";
+            color: Theme.ink;
+        }
+    }
+
+    Text {
+        x: u * 18.1; y: u * 12;
+        width: u * 50; height: u * 2.4;
+        wrap: word-wrap;
+        text: "Be very careful to not share key with anyone, avoid displaying in any public area";
+        font-size: u * 0.95;
+        color: Theme.warning;
+    }
+
+    // ---- USB button (visuals only; clicking does nothing yet) ----
+    Rectangle {
+        x: u * 18.2; y: u * 17;
+        width: u * 26; height: u * 13.4;
+        border-radius: u * 3.3;
+        background: usb-touch.pressed ? #243a2a
+                  : usb-touch.has-hover ? #335039
+                  : #2b4431;
+        animate background { duration: 150ms; }
+
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: u * 1.2;
+            width: u * 13; height: u * 5.6;
+            image-fit: contain;
+            source: Icons.usb;
+        }
+
+        Text {
+            x: u * 6; y: u * 7.8;
+            text: "Mount Castellum\nto external drive";
+            font-size: u * 1.5;
+            color: Theme.on-dark;
+        }
+
+        usb-touch := TouchArea {
+            clicked => { root.usb-clicked(); }
+        }
+    }
+
+    // ---- Info button (hover to show popup) ----
+    Rectangle {
+        x: parent.width - self.width - u * 1.3;
+        y: u * 1.3;
+        width: u * 2.6; height: u * 2.6;
+        border-radius: self.width / 2;
+        background: Theme.field;
+
+        // IMAGE SLOT: info icon
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: parent.width * 0.7;
+            height: parent.height * 0.7;
+            image-fit: contain;
+            source: @image-url("../assets/icons/info.svg");
+        }
+
+        info-touch := TouchArea { }
+    }
+
+    // ---- Info popup (declared last so it draws on top) ----
+    Rectangle {
+        x: parent.width - self.width - u * 1.2;
+        y: u * 4.5;
+        width: u * 19; height: u * 12;
+        background: Theme.field;
+        border-radius: u * 1.4;
+        drop-shadow-color: #00000055;
+        drop-shadow-blur: u * 1.5;
+        drop-shadow-offset-y: u * 0.4;
+        opacity: info-touch.has-hover ? 1 : 0;
+        animate opacity { duration: 150ms; }
+
+        Text {
+            x: u * 1; y: u * 0.8;
+            width: parent.width - u * 2;
+            height: parent.height - u * 1.6;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            font-size: u * 0.75;
+            color: Theme.ink;
+            text: "As Castellum does not use a server and everything is local, your key is essentially your account.\n\nTo transfer your account, the USB encryption feature can encrypt a USB specifically for transfer of all passwords and data. It is recommended you wipe the USB once the transfer is complete.";
+        }
+    }
+}
+
+// ======================= main menu =======================
 component MainMenuScreen inherits Rectangle {
     in property <length> u;
     in-out property <Page> page: Page.home;
-    in property <bool> show-labels: true;
+    in-out property <string> key-text;       // the revealed key; empty means hidden
     callback access-key-clicked();
     callback passwords-clicked();
     callback settings-clicked();
+    callback toggle-key-visibility();
+    callback usb-clicked();
+    in property <[PasswordEntry]> passwords;
+    callback add-password-clicked();
+    callback search-changed(string);
+    callback copy-username-clicked(int);
+    callback copy-password-clicked(int);
 
-    // Even spacing
+    // Even spacing comes from these three numbers, not from hand-placed positions
     property <length> pad: u * 1.3;      // top and bottom padding inside the sidebar
     property <length> pitch: u * 7.9;    // distance between the tops of neighbouring circles
     property <length> side-w: u * 11;
 
-    background: Theme.app-bg;
+    background: Theme.app-bg;            // flat, covers the window's gradient
+
+    // ---- Labels (only shown on the plain main menu, so they don't cover page content) ----
+    if root.page == Page.home : NavLabel {
+        u: root.u;
+        x: root.side-w + root.u * 1;
+        y: root.pad;
+        label: "Access Key";
+    }
+    if root.page == Page.home : NavLabel {
+        u: root.u;
+        x: root.side-w + root.u * 1;
+        y: root.pad + root.pitch;
+        label: "Passwords List";
+    }
+    if root.page == Page.home : NavLabel {
+        u: root.u;
+        x: root.side-w + root.u * 1;
+        y: root.pad + root.pitch * 2;
+        label: "Settings";
+    }
+
+    if root.page == Page.access-key : AccessKeyPage {
+        x: root.side-w + root.u * 6;
+        y: root.u * 8;
+        u: root.u;
+        key-text: root.key-text;
+        toggle-clicked => { root.toggle-key-visibility(); }
+        usb-clicked => { root.usb-clicked(); }
+    }
+
+    if root.page == Page.passwords : PasswordsPage {
+        x: root.side-w + root.u * 3;
+        y: 0;
+        width: root.width - root.side-w - root.u * 6;
+        height: root.height;
+        u: root.u;
+        passwords: root.passwords;
+        add-clicked => { root.add-password-clicked(); }
+        search-changed(text) => { root.search-changed(text); }
+        copy-username-clicked(i) => { root.copy-username-clicked(i); }
+        copy-password-clicked(i) => { root.copy-password-clicked(i); }
+    }
 
     // ---- Sidebar ----
     Rectangle {
@@ -565,15 +1090,31 @@ component MainMenuScreen inherits Rectangle {
         active: root.page == Page.access-key;
         icon: Icons.key;
         icon-scale: 0.72;
-        clicked => { root.page = Page.access-key; root.access-key-clicked(); }
+        clicked => {
+            root.key-text = "";          // always re-hide the key when this page opens or closes
+            if root.page == Page.access-key {
+                root.page = Page.home;   // second click closes the page
+            } else {
+                root.page = Page.access-key;
+            }
+            root.access-key-clicked();
+        }
     }
     NavButton {
         u: root.u;
         x: (root.side-w - self.width) / 2;
         y: root.pad + root.pitch;
         active: root.page == Page.passwords;
-        icon: Icons.passwords_lock;
-        clicked => { root.page = Page.passwords; root.passwords-clicked(); }
+        icon: Icons.passwords-lock;
+        clicked => {
+            root.key-text = "";          // always re-hide the key when this page opens or closes
+            if root.page == Page.passwords {
+                root.page = Page.home;   // second click closes the page
+            } else {
+                root.page = Page.passwords;
+            }
+            root.passwords-clicked();
+        }
     }
     NavButton {
         u: root.u;
@@ -581,29 +1122,30 @@ component MainMenuScreen inherits Rectangle {
         y: root.pad + root.pitch * 2;
         active: root.page == Page.settings;
         icon: Icons.settings;
-        clicked => { root.page = Page.settings; root.settings-clicked(); }
+        clicked => { root.key-text = ""; root.page = Page.settings; root.settings-clicked(); }
     }
 
-    // ---- Labels (beside each button) ----
-    if root.show-labels : NavLabel {
+    // ---- Labels (hidden while the main menu page is not open) ----
+    if root.page == Page.home : NavLabel {
         u: root.u;
         x: root.side-w + root.u * 1;
         y: root.pad;
         label: "Access Key";
     }
-    if root.show-labels : NavLabel {
+    if root.page == Page.home : NavLabel {
         u: root.u;
         x: root.side-w + root.u * 1;
         y: root.pad + root.pitch;
         label: "Passwords List";
     }
-    if root.show-labels : NavLabel {
+    if root.page == Page.home : NavLabel {
         u: root.u;
         x: root.side-w + root.u * 1;
         y: root.pad + root.pitch * 2;
         label: "Settings";
     }
 }
+
 // ======================= WINDOW: picks which screen shows =======================
 export component MainWindow inherits Window {
     title: "Castellum";
@@ -620,12 +1162,19 @@ export component MainWindow inherits Window {
     in property <float> ui-scale: 1.0;               // future resolution/zoom setting
     in-out property <Screen> screen: Screen.key-setup;
     in property <string> display-key;                // set from Rust for random keys
+    in-out property <string> access-key-text;        // the revealed key (empty = hidden)
     in property <string> error-text;
     in property <bool> busy;
+    in property <[PasswordEntry]> passwords;
     callback continue-clicked(bool, string);
     callback create-clicked(string, string);
     callback login-clicked(string);
     callback back-clicked();
+    callback toggle-key-visibility();
+    callback add-password-clicked();
+    callback search-changed(string);
+    callback copy-username-clicked(int);
+    callback copy-password-clicked(int);
 
     // ---- Layout unit: 1% of window width (kept to 16:9 so it never overflows) ----
     property <length> u: min(self.width, self.height * 16 / 9) / 100 * ui-scale;
@@ -661,5 +1210,12 @@ export component MainWindow inherits Window {
         width: parent.width;
         height: parent.height;
         u: root.u;
+        key-text <=> root.access-key-text;
+        passwords: root.passwords;
+        toggle-key-visibility => { root.toggle-key-visibility(); }
+        add-password-clicked => { root.add-password-clicked(); }
+        search-changed(text) => { root.search-changed(text); }
+        copy-username-clicked(i) => { root.copy-username-clicked(i); }
+        copy-password-clicked(i) => { root.copy-password-clicked(i); }
     }
 }

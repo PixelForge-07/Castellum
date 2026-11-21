@@ -118,6 +118,19 @@ pub fn format_key(key: &[u8; KEY_LEN]) -> String {
         .join("\n")
 }
 
+/// Same key as `format_key`, but on two lines (4 groups each) for wide layouts.
+/// used for displaying access key to `access key` window, previous `format_key` will likely
+/// not be used a second time.
+pub fn format_key_wide(key: &[u8; KEY_LEN]) -> String {
+    let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+    let groups: Vec<&str> = (0..8).map(|i| &hex[i * 8..(i + 1) * 8]).collect();
+    groups
+        .chunks(4)
+        .map(|row| row.join("-"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 // ------------------------------------------------------------------ storage
 
 pub fn vault_path() -> PathBuf {
