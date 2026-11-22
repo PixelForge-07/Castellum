@@ -1,9 +1,14 @@
-//! Key generation and encrypted key storage.
+//! Key generation and encrypted storage.
 //!
-//! - The *vault key* (32 bytes) is what will encrypt the user's data.
-//! - The master password is never stored. It is stretched with Argon2id into a
-//!   wrapping key, and the vault key is stored encrypted under that.
-//! - Unlocking means decrypting: a wrong password fails the authentication tag.
+//! Two files live in the app's data folder:
+//!
+//! - `vault.bin`: the *vault key*, encrypted under a key derived from the master
+//!   password (Argon2id). The password itself is never stored.
+//! - `passwords.bin`: the saved passwords, encrypted under the *vault key*
+//!   (ChaCha20-Poly1305). It is rewritten on every change.
+//!
+//! Anyone holding the vault key can decrypt `passwords.bin` without the password,
+//! so the key must be guarded like a master secret.
 
 use std::{
     fmt, fs,
@@ -16,7 +21,8 @@ use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
     ChaCha20Poly1305, Nonce,
 };
-use zeroize::Zeroizing;
+use serde::{Deserialize, Serialize};
+use zeroize::{Zeroize, Zeroizing};
 
 const MAGIC: &[u8; 4] = b"CSTL";
 const VERSION: u8 = 1; // bump if the file layout or Argon2 settings ever change
@@ -30,9 +36,15 @@ const ARGON_MEM_KIB: u32 = 64 * 1024;
 const ARGON_PASSES: u32 = 3;
 const ARGON_LANES: u32 = 1;
 
-// File: magic | version | kind | pw_salt | key_salt | nonce | ciphertext+tag
+// vault.bin: magic | version | kind | pw_salt | key_salt | nonce | ciphertext+tag
 const HEADER_LEN: usize = 4 + 1 + 1 + SALT_LEN + SALT_LEN + NONCE_LEN; // 50
 const FILE_LEN: usize = HEADER_LEN + KEY_LEN + TAG_LEN; // 98
+
+// passwords.bin: magic | version | nonce | ciphertext+tag
+const DATA_MAGIC: &[u8; 4] = b"CSTD";
+const DATA_VERSION: u8 = 1;
+const DATA_HEADER_LEN: usize = 4 + 1 + NONCE_LEN; // 17
+const PAD_TO: usize = 1024; // plaintext is padded so the file size doesn't reveal the entry count
 
 /// What the user chose on the key setup screen.
 pub enum KeyChoice {
@@ -48,6 +60,23 @@ impl KeyChoice {
             KeyChoice::Random(_) => 0,
             KeyChoice::Custom(_) => 1,
         }
+    }
+}
+
+/// One saved login.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Entry {
+    pub website: String,
+    pub username: String,
+    pub password: String,
+}
+
+// Wipe the text from memory when an entry is dropped
+impl Drop for Entry {
+    fn drop(&mut self) {
+        self.website.zeroize();
+        self.username.zeroize();
+        self.password.zeroize();
     }
 }
 
@@ -69,7 +98,7 @@ impl fmt::Display for VaultError {
             VaultError::NotFound => write!(f, "No vault was found on this device."),
             VaultError::NothingToSave => write!(f, "Nothing to save. Go back and choose a key again."),
             VaultError::WrongPassword => write!(f, "Wrong password, or the vault file is damaged."),
-            VaultError::Corrupt => write!(f, "The vault file is damaged or from a different version."),
+            VaultError::Corrupt => write!(f, "A Castellum data file is damaged or from a different version."),
             VaultError::Io(e) => write!(f, "Could not read or write the vault: {e}"),
             VaultError::Crypto(msg) => write!(f, "Encryption error: {msg}"),
         }
@@ -94,7 +123,7 @@ pub fn generate_key() -> Zeroizing<[u8; KEY_LEN]> {
     let mut hasher = blake3::Hasher::new();
     hasher.update(&os_bytes[..]); // the real entropy
 
-    // Adds very little, but doesn't hurt
+    // Optional extra input: adds very little, but doesn't hurt
     if let Ok(components) = sysinfo::Components::new_with_refreshed_list() {
         for component in &components {
             if let Some(t) = component.temperature() {
@@ -119,8 +148,6 @@ pub fn format_key(key: &[u8; KEY_LEN]) -> String {
 }
 
 /// Same key as `format_key`, but on two lines (4 groups each) for wide layouts.
-/// used for displaying access key to `access key` window, previous `format_key` will likely
-/// not be used a second time.
 pub fn format_key_wide(key: &[u8; KEY_LEN]) -> String {
     let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
     let groups: Vec<&str> = (0..8).map(|i| &hex[i * 8..(i + 1) * 8]).collect();
@@ -131,7 +158,7 @@ pub fn format_key_wide(key: &[u8; KEY_LEN]) -> String {
         .join("\n")
 }
 
-// ------------------------------------------------------------------ storage
+// ------------------------------------------------------------------ vault key storage
 
 pub fn vault_path() -> PathBuf {
     dirs::data_dir()
@@ -140,7 +167,11 @@ pub fn vault_path() -> PathBuf {
         .join("vault.bin")
 }
 
-#[allow(dead_code)] // will be used by the login screen
+/// Where the encrypted password list lives, next to `vault.bin`.
+pub fn data_path() -> PathBuf {
+    vault_path().with_file_name("passwords.bin")
+}
+
 pub fn vault_exists() -> bool {
     vault_path().exists()
 }
@@ -184,8 +215,7 @@ pub fn create_vault(path: &Path, choice: &KeyChoice, password: &str) -> Result<(
     write_private(path, &file_bytes)
 }
 
-/// Returns the vault key if `password` is correct. Not used by the UI yet.
-#[allow(dead_code)]
+/// Returns the vault key if `password` is correct.
 pub fn unlock_vault(path: &Path, password: &str) -> Result<Zeroizing<[u8; KEY_LEN]>, VaultError> {
     let data = match fs::read(path) {
         Ok(d) => d,
@@ -208,6 +238,68 @@ pub fn unlock_vault(path: &Path, password: &str) -> Result<Zeroizing<[u8; KEY_LE
 
     let key: [u8; KEY_LEN] = plain[..].try_into().map_err(|_| VaultError::Corrupt)?;
     Ok(Zeroizing::new(key))
+}
+
+// ------------------------------------------------------------------ saved passwords
+
+/// Reads and decrypts the saved passwords. A missing file means no passwords yet.
+pub fn load_entries(key: &[u8; KEY_LEN]) -> Result<Vec<Entry>, VaultError> {
+    load_entries_at(&data_path(), key)
+}
+
+/// Encrypts the full list under the vault key and replaces the file on disk.
+pub fn save_entries(key: &[u8; KEY_LEN], entries: &[Entry]) -> Result<(), VaultError> {
+    save_entries_at(&data_path(), key, entries)
+}
+
+fn load_entries_at(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<Entry>, VaultError> {
+    let data = match fs::read(path) {
+        Ok(d) => d,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    if data.len() < DATA_HEADER_LEN + TAG_LEN || data[..4] != DATA_MAGIC[..] || data[4] != DATA_VERSION {
+        return Err(VaultError::Corrupt);
+    }
+
+    let (header, sealed) = data.split_at(DATA_HEADER_LEN);
+    let nonce = &header[5..];
+    let plain = cipher(key)
+        .decrypt(Nonce::from_slice(nonce), Payload { msg: sealed, aad: header })
+        .map_err(|_| VaultError::Corrupt)?;
+    let plain = Zeroizing::new(plain);
+
+    serde_json::from_slice(&plain).map_err(|_| VaultError::Corrupt)
+}
+
+fn save_entries_at(path: &Path, key: &[u8; KEY_LEN], entries: &[Entry]) -> Result<(), VaultError> {
+    let json = Zeroizing::new(
+        serde_json::to_vec(entries).map_err(|_| VaultError::Crypto("could not serialize the list"))?,
+    );
+
+    // Pad with spaces (valid JSON whitespace) up to a multiple of PAD_TO bytes.
+    // The buffer is sized up front so it never reallocates and leaves a stray copy behind.
+    let padded_len = json.len().div_ceil(PAD_TO).max(1) * PAD_TO;
+    let mut plain = Zeroizing::new(Vec::with_capacity(padded_len));
+    plain.extend_from_slice(&json);
+    plain.resize(padded_len, b' ');
+
+    // A fresh random nonce on every save
+    let nonce = random_bytes::<NONCE_LEN>();
+    let mut file_bytes = Vec::with_capacity(DATA_HEADER_LEN + padded_len + TAG_LEN);
+    file_bytes.extend_from_slice(DATA_MAGIC);
+    file_bytes.push(DATA_VERSION);
+    file_bytes.extend_from_slice(&nonce);
+
+    let sealed = cipher(key)
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload { msg: &plain[..], aad: &file_bytes[..] },
+        )
+        .map_err(|_| VaultError::Crypto("encryption failed"))?;
+    file_bytes.extend_from_slice(&sealed);
+
+    write_private(path, &file_bytes)
 }
 
 // ------------------------------------------------------------------ helpers
@@ -261,9 +353,17 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
 mod tests {
     use super::*;
 
+    fn temp_dir(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("castellum-test-{name}-{}", std::process::id()))
+    }
+
+    fn entry(site: &str, user: &str, pw: &str) -> Entry {
+        Entry { website: site.into(), username: user.into(), password: pw.into() }
+    }
+
     #[test]
-    fn round_trip_and_wrong_password() {
-        let dir = std::env::temp_dir().join(format!("castellum-test-{}", std::process::id()));
+    fn vault_round_trip_and_wrong_password() {
+        let dir = temp_dir("vault");
         let path = dir.join("vault.bin");
 
         let key = generate_key();
@@ -276,6 +376,60 @@ mod tests {
         let got = unlock_vault(&path, "correct horse battery").unwrap();
         assert_eq!(*got, original);
         assert!(matches!(unlock_vault(&path, "wrong password"), Err(VaultError::WrongPassword)));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn entries_round_trip_tamper_and_wrong_key() {
+        let dir = temp_dir("entries");
+        let path = dir.join("passwords.bin");
+        let key = *generate_key();
+
+        // No file yet means an empty list
+        assert!(load_entries_at(&path, &key).unwrap().is_empty());
+
+        let list = vec![
+            entry("example.com", "alice", "p@ss word \"quoted\" ünïcode"),
+            entry("other.net", "", "second"),
+        ];
+        save_entries_at(&path, &key, &list).unwrap();
+
+        let back = load_entries_at(&path, &key).unwrap();
+        assert_eq!(back.len(), 2);
+        assert_eq!(back[0].website, "example.com");
+        assert_eq!(back[0].password, "p@ss word \"quoted\" ünïcode");
+        assert_eq!(back[1].username, "");
+
+        // Padding: the file is a whole number of padded blocks plus the header and tag
+        let size = fs::read(&path).unwrap().len();
+        assert_eq!((size - DATA_HEADER_LEN - TAG_LEN) % PAD_TO, 0);
+
+        // The plaintext must not appear in the file
+        let raw = fs::read(&path).unwrap();
+        assert!(!raw.windows(11).any(|w| w == b"example.com"));
+
+        // A different key can't read it
+        let other_key = *generate_key();
+        assert!(matches!(load_entries_at(&path, &other_key), Err(VaultError::Corrupt)));
+
+        // Flipping any byte is detected
+        let mut tampered = raw.clone();
+        let mid = tampered.len() / 2;
+        tampered[mid] ^= 1;
+        fs::write(&path, &tampered).unwrap();
+        assert!(matches!(load_entries_at(&path, &key), Err(VaultError::Corrupt)));
+
+        // Saving again uses a fresh nonce, so the bytes differ even for the same list
+        save_entries_at(&path, &key, &list).unwrap();
+        let first = fs::read(&path).unwrap();
+        save_entries_at(&path, &key, &list).unwrap();
+        let second = fs::read(&path).unwrap();
+        assert_ne!(first, second);
+
+        // Deleting down to an empty list still works
+        save_entries_at(&path, &key, &[]).unwrap();
+        assert!(load_entries_at(&path, &key).unwrap().is_empty());
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -34,6 +34,7 @@ global Icons {
     out property <image> magnifier: @image-url("../assets/icons/magnifier.svg");
     out property <image> plus: @image-url("../assets/icons/plus.svg");
     out property <image> copy: @image-url("../assets/icons/copy.svg");
+    out property <image> trash: @image-url("../assets/icons/trash.svg");
 
 }
 
@@ -259,11 +260,12 @@ component KeySetupScreen inherits Rectangle {
 }
 
 // ======================= PAGE: passwords =======================
+
 export struct PasswordEntry {
     website: string,
     username: string,
-    password: string,
 }
+
 
 component CopyButton inherits Rectangle {
     in property <length> u;
@@ -292,25 +294,55 @@ component CopyButton inherits Rectangle {
     }
 }
 
+component TrashButton inherits Rectangle {
+    in property <length> u;
+    callback clicked();
+
+    width: u * 3.4;
+    height: u * 3.4;
+    border-radius: self.width / 2;
+    background: trash-touch.pressed ? #ffffff40
+              : trash-touch.has-hover ? #ffffff26
+              : transparent;
+    animate background { duration: 150ms; }
+
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: parent.width * 0.55;
+        height: parent.height * 0.55;
+        image-fit: contain;
+        colorize: trash-touch.has-hover ? Theme.warning : Theme.on-dark;
+        source: Icons.trash;
+    }
+
+    trash-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component PasswordRow inherits Rectangle {
     in property <length> u;
     in property <length> list-w;
     in property <string> website;
     in property <string> username;
-    in property <string> secret;
+    pure callback fetch-secret() -> string;
     callback copy-username-clicked();
     callback copy-password-clicked();
+    callback delete-clicked();
 
     property <bool> revealed: false;
     property <length> c1: list-w * 0.34;     // end of the website column
     property <length> c2: list-w * 0.32;     // width of the username column
+    property <length> pill-w: list-w - u * 4.2;   // the light bar; the trash button sits to its right
 
     width: list-w;
     height: u * 4.6;                         // the extra height is the gap between rows
 
     Rectangle {
         y: u * 0.6;
-        width: parent.width;
+        width: root.pill-w;
         height: u * 3.4;
         background: Theme.nav-circle;
         border-radius: self.height / 2;
@@ -374,39 +406,49 @@ component PasswordRow inherits Rectangle {
                 image-fit: contain;
                 source: root.revealed ? Icons.eye-open : Icons.eye-closed;
             }
-
             eye-touch := TouchArea {
                 mouse-cursor: pointer;
                 clicked => { root.revealed = !root.revealed; }
             }
         }
+        // The password text comes from Rust only while it is revealed
         Text {
             x: root.c1 + root.c2 + u * 5; y: 0;
-            width: root.list-w - root.c1 - root.c2 - u * 9;
+            width: root.pill-w - root.c1 - root.c2 - u * 9;
             height: parent.height;
             vertical-alignment: center;
             overflow: elide;
-            text: root.revealed ? root.secret : "***************";
+            text: root.revealed ? root.fetch-secret() : "***************";
             font-size: u * 1.3;
             color: Theme.ink;
         }
         CopyButton {
             u: root.u;
-            x: root.list-w - u * 3.4;
+            x: root.pill-w - u * 3.4;
             y: (parent.height - self.height) / 2;
             clicked => { root.copy-password-clicked(); }
         }
+    }
+
+    TrashButton {
+        u: root.u;
+        x: root.list-w - (self.width/2);
+        y: (root.height - self.height) / 2;
+        clicked => { root.delete-clicked(); }
     }
 }
 
 component PasswordsPage inherits Rectangle {
     in property <length> u;
-    in property <[PasswordEntry]> passwords;
+    in property <[PasswordEntry]> passwords;   // the rows to show (already filtered by Rust)
+    in property <int> total-count;             // how many passwords exist in total
     in-out property <string> search-text;
+    pure callback fetch-secret(int) -> string;
     callback search-changed(string);
     callback add-clicked();
     callback copy-username-clicked(int);
     callback copy-password-clicked(int);
+    callback delete-clicked(int);
 
     property <length> inset: u * 3.5;                    // space between card edge and rows
     property <length> list-w: root.width - inset * 2;    // width of every row and header
@@ -489,7 +531,7 @@ component PasswordsPage inherits Rectangle {
         }
     }
 
-    // ---- Column headers (hidden while the list is empty) ----
+    // ---- Column headers (hidden while there is nothing to list) ----
     if root.passwords.length > 0 : Rectangle {
         x: root.inset; y: u * 7.4;
         width: root.list-w; height: u * 2.4;
@@ -515,7 +557,7 @@ component PasswordsPage inherits Rectangle {
             background: Theme.ink-muted;
         }
         Text {
-            x: root.list-w * 0.66; width: root.list-w * 0.34; height: parent.height;
+            x: root.list-w * 0.66; width: root.list-w * 0.34 - u * 4.2; height: parent.height;
             horizontal-alignment: center; vertical-alignment: center;
             text: "Password"; font-size: u * 1.7; color: Theme.ink;
         }
@@ -532,11 +574,12 @@ component PasswordsPage inherits Rectangle {
         drop-shadow-blur: u * 3;
         drop-shadow-offset-y: u * 1;
 
+        // Nothing saved at all, versus a search that matches nothing
         if root.passwords.length == 0 : Text {
             width: parent.width; height: parent.height;
             horizontal-alignment: center;
             vertical-alignment: center;
-            text: "No passwords yet";
+            text: root.total-count == 0 ? "No passwords yet" : "No matches";
             font-size: u * 2;
             color: Theme.on-dark;
         }
@@ -552,9 +595,10 @@ component PasswordsPage inherits Rectangle {
                 list-w: root.list-w;
                 website: entry.website;
                 username: entry.username;
-                secret: entry.password;
+                fetch-secret => { return root.fetch-secret(i); }
                 copy-username-clicked => { root.copy-username-clicked(i); }
                 copy-password-clicked => { root.copy-password-clicked(i); }
+                delete-clicked => { root.delete-clicked(i); }
             }
         }
     }
@@ -1004,49 +1048,285 @@ component AccessKeyPage inherits Rectangle {
     }
 }
 
+// ======================= Dialogs =======================
+component AddPasswordDialog inherits Rectangle {
+    in property <length> u;
+    callback save-clicked(string, string, string) -> bool;   // true = saved
+    callback close-requested();
+
+    property <string> error: "";
+
+    function submit() {
+        if (website-input.text == "" || password-input.text == "") {
+            root.error = "Website and password are required.";
+        } else if (!root.save-clicked(website-input.text, username-input.text, password-input.text)) {
+            root.error = "Could not save. Check disk space and permissions.";
+        } else {
+            root.close-requested();
+        }
+    }
+
+    init => { website-input.focus(); }
+
+    // Dimmed backdrop that also swallows clicks, so nothing underneath can be pressed
+    Rectangle { width: parent.width; height: parent.height; background: #000000a0; }
+    TouchArea { }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: u * 28;
+        height: u * 31.5;
+        background: @linear-gradient(180deg, #96b898 0%, #84a587 100%);
+        border-radius: u * 2.2;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: u * 3;
+        drop-shadow-offset-y: u * 1;
+
+        Text {
+            x: 0; y: u * 2.2;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: "Add Password";
+            font-size: u * 1.8;
+            color: Theme.ink;
+        }
+
+        Text { x: u * 2.4; y: u * 6.4; text: "Website/App:"; font-size: u * 1.3; color: Theme.ink; }
+        website-input := LineEdit {
+            x: u * 2.4; y: u * 8.0;
+            width: parent.width - u * 4.8;
+            height: u * 3.2;
+            font-size: u * 1.3;
+            accepted => { username-input.focus(); }
+        }
+
+        Text { x: u * 2.4; y: u * 12.0; text: "Username:"; font-size: u * 1.3; color: Theme.ink; }
+        username-input := LineEdit {
+            x: u * 2.4; y: u * 13.6;
+            width: parent.width - u * 4.8;
+            height: u * 3.2;
+            font-size: u * 1.3;
+            accepted => { password-input.focus(); }
+        }
+
+        Text { x: u * 2.4; y: u * 17.6; text: "Password:"; font-size: u * 1.3; color: Theme.ink; }
+        password-input := LineEdit {
+            x: u * 2.4; y: u * 19.2;
+            width: parent.width - u * 4.8;
+            height: u * 3.2;
+            input-type: password;
+            font-size: u * 1.3;
+            accepted => { root.submit(); }
+        }
+
+        Text {
+            x: u * 2.4; y: u * 23.0;
+            width: parent.width - u * 4.8;
+            height: u * 2.2;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: root.error;
+            font-size: u * 1.0;
+            color: #8a1f17;
+        }
+
+        // ---- Cancel ----
+        Rectangle {
+            x: parent.width / 2 - self.width - u * 0.8;
+            y: u * 25.8;
+            width: u * 11; height: u * 4;
+            border-radius: self.height / 2;
+            background: cancel-touch.pressed ? #ffffff40
+                      : cancel-touch.has-hover ? #ffffff80
+                      : #ffffff55;
+            animate background { duration: 150ms; }
+
+            Text {
+                width: parent.width; height: parent.height;
+                horizontal-alignment: center; vertical-alignment: center;
+                text: "Cancel"; font-size: u * 1.4; color: Theme.ink;
+            }
+            cancel-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.close-requested(); }
+            }
+        }
+
+        // ---- Save ----
+        Rectangle {
+            x: parent.width / 2 + u * 0.8;
+            y: u * 25.8;
+            width: u * 11; height: u * 4;
+            border-radius: self.height / 2;
+            background: save-touch.pressed ? Theme.accent-pressed
+                      : save-touch.has-hover ? Theme.accent-hover
+                      : Theme.accent;
+            animate background { duration: 150ms; }
+
+            Text {
+                width: parent.width; height: parent.height;
+                horizontal-alignment: center; vertical-alignment: center;
+                text: "Save"; font-size: u * 1.4; color: Theme.ink;
+            }
+            save-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.submit(); }
+            }
+        }
+    }
+}
+
+// ======================= DIALOG: confirm delete =======================
+component ConfirmDeleteDialog inherits Rectangle {
+    in property <length> u;
+    in property <string> name;
+    callback confirm-clicked() -> bool;     // true = deleted
+    callback close-requested();
+
+    property <string> error: "";
+
+    Rectangle { width: parent.width; height: parent.height; background: #000000a0; }
+    TouchArea { }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: u * 28;
+        height: u * 19;
+        background: @linear-gradient(180deg, #96b898 0%, #84a587 100%);
+        border-radius: u * 2.2;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: u * 3;
+        drop-shadow-offset-y: u * 1;
+
+        Text {
+            x: 0; y: u * 2.2;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: "Delete this password?";
+            font-size: u * 1.8;
+            color: Theme.ink;
+        }
+
+        Text {
+            x: u * 2.4; y: u * 6.2;
+            width: parent.width - u * 4.8;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            text: "This permanently removes the saved login for:";
+            font-size: u * 1.2;
+            color: Theme.ink;
+        }
+        Text {
+            x: u * 2.4; y: u * 8.8;
+            width: parent.width - u * 4.8;
+            horizontal-alignment: center;
+            overflow: elide;
+            text: root.name;
+            font-size: u * 1.5;
+            font-weight: 700;
+            color: Theme.ink;
+        }
+
+        Text {
+            x: u * 2.4; y: u * 11.2;
+            width: parent.width - u * 4.8;
+            height: u * 1.8;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: root.error;
+            font-size: u * 1.0;
+            color: #8a1f17;
+        }
+
+        // ---- Cancel ----
+        Rectangle {
+            x: parent.width / 2 - self.width - u * 0.8;
+            y: u * 13.4;
+            width: u * 11; height: u * 4;
+            border-radius: self.height / 2;
+            background: no-touch.pressed ? #ffffff40
+                      : no-touch.has-hover ? #ffffff80
+                      : #ffffff55;
+            animate background { duration: 150ms; }
+
+            Text {
+                width: parent.width; height: parent.height;
+                horizontal-alignment: center; vertical-alignment: center;
+                text: "Cancel"; font-size: u * 1.4; color: Theme.ink;
+            }
+            no-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.close-requested(); }
+            }
+        }
+
+        // ---- Delete ----
+        Rectangle {
+            x: parent.width / 2 + u * 0.8;
+            y: u * 13.4;
+            width: u * 11; height: u * 4;
+            border-radius: self.height / 2;
+            background: yes-touch.pressed ? #c4695a
+                      : yes-touch.has-hover ? #e8a094
+                      : #dc8b7e;
+            animate background { duration: 150ms; }
+
+            Text {
+                width: parent.width; height: parent.height;
+                horizontal-alignment: center; vertical-alignment: center;
+                text: "Delete"; font-size: u * 1.4; color: Theme.ink;
+            }
+            yes-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    if (root.confirm-clicked()) {
+                        root.close-requested();
+                    } else {
+                        root.error = "Could not delete. Check disk space and permissions.";
+                    }
+                }
+            }
+        }
+    }
+}
+
+
 // ======================= main menu =======================
+
 component MainMenuScreen inherits Rectangle {
     in property <length> u;
     in-out property <Page> page: Page.home;
     in-out property <string> key-text;       // the revealed key; empty means hidden
+    in property <[PasswordEntry]> passwords;
+    in property <int> total-count;
+    in-out property <string> search-text;
+    pure callback fetch-secret(int) -> string;
     callback access-key-clicked();
     callback passwords-clicked();
     callback settings-clicked();
     callback toggle-key-visibility();
     callback usb-clicked();
-    in property <[PasswordEntry]> passwords;
-    callback add-password-clicked();
     callback search-changed(string);
+    callback save-password-clicked(string, string, string) -> bool;
+    callback delete-password-clicked(int) -> bool;
     callback copy-username-clicked(int);
     callback copy-password-clicked(int);
 
-    // Even spacing comes from these three numbers, not from hand-placed positions
-    property <length> pad: u * 1.3;      // top and bottom padding inside the sidebar
-    property <length> pitch: u * 7.9;    // distance between the tops of neighbouring circles
+    // Dialog state
+    in-out property <bool> add-open: false;
+    in-out property <bool> delete-open: false;
+    property <int> delete-row: 0;
+
+    property <length> pad: u * 1.3;
+    property <length> pitch: u * 7.9;
     property <length> side-w: u * 11;
 
-    background: Theme.app-bg;            // flat, covers the window's gradient
+    background: Theme.app-bg;
 
-    // ---- Labels (only shown on the plain main menu, so they don't cover page content) ----
-    if root.page == Page.home : NavLabel {
-        u: root.u;
-        x: root.side-w + root.u * 1;
-        y: root.pad;
-        label: "Access Key";
-    }
-    if root.page == Page.home : NavLabel {
-        u: root.u;
-        x: root.side-w + root.u * 1;
-        y: root.pad + root.pitch;
-        label: "Passwords List";
-    }
-    if root.page == Page.home : NavLabel {
-        u: root.u;
-        x: root.side-w + root.u * 1;
-        y: root.pad + root.pitch * 2;
-        label: "Settings";
-    }
-
+    // ---- Page content (drawn first, so the sidebar sits on top of it) ----
     if root.page == Page.access-key : AccessKeyPage {
         x: root.side-w + root.u * 6;
         y: root.u * 8;
@@ -1063,10 +1343,14 @@ component MainMenuScreen inherits Rectangle {
         height: root.height;
         u: root.u;
         passwords: root.passwords;
-        add-clicked => { root.add-password-clicked(); }
+        total-count: root.total-count;
+        search-text <=> root.search-text;
+        fetch-secret(i) => { return root.fetch-secret(i); }
+        add-clicked => { root.add-open = true; }
         search-changed(text) => { root.search-changed(text); }
         copy-username-clicked(i) => { root.copy-username-clicked(i); }
         copy-password-clicked(i) => { root.copy-password-clicked(i); }
+        delete-clicked(i) => { root.delete-row = i; root.delete-open = true; }
     }
 
     // ---- Sidebar ----
@@ -1082,7 +1366,6 @@ component MainMenuScreen inherits Rectangle {
         drop-shadow-offset-y: u * 0.5;
     }
 
-    // ---- Buttons ----
     NavButton {
         u: root.u;
         x: (root.side-w - self.width) / 2;
@@ -1091,9 +1374,9 @@ component MainMenuScreen inherits Rectangle {
         icon: Icons.key;
         icon-scale: 0.72;
         clicked => {
-            root.key-text = "";          // always re-hide the key when this page opens or closes
+            root.key-text = "";
             if root.page == Page.access-key {
-                root.page = Page.home;   // second click closes the page
+                root.page = Page.home;
             } else {
                 root.page = Page.access-key;
             }
@@ -1105,11 +1388,11 @@ component MainMenuScreen inherits Rectangle {
         x: (root.side-w - self.width) / 2;
         y: root.pad + root.pitch;
         active: root.page == Page.passwords;
-        icon: Icons.passwords-lock;
+        icon: Icons.passwords_lock;
         clicked => {
-            root.key-text = "";          // always re-hide the key when this page opens or closes
+            root.key-text = "";
             if root.page == Page.passwords {
-                root.page = Page.home;   // second click closes the page
+                root.page = Page.home;
             } else {
                 root.page = Page.passwords;
             }
@@ -1122,10 +1405,17 @@ component MainMenuScreen inherits Rectangle {
         y: root.pad + root.pitch * 2;
         active: root.page == Page.settings;
         icon: Icons.settings;
-        clicked => { root.key-text = ""; root.page = Page.settings; root.settings-clicked(); }
+        clicked => {
+            root.key-text = "";
+            if root.page == Page.settings {
+                root.page = Page.home;
+            } else {
+                root.page = Page.settings;
+            }
+            root.settings-clicked();
+        }
     }
 
-    // ---- Labels (hidden while the main menu page is not open) ----
     if root.page == Page.home : NavLabel {
         u: root.u;
         x: root.side-w + root.u * 1;
@@ -1144,13 +1434,32 @@ component MainMenuScreen inherits Rectangle {
         y: root.pad + root.pitch * 2;
         label: "Settings";
     }
+
+    // ---- Dialogs (last, so they sit above everything, including the sidebar) ----
+    if root.add-open : AddPasswordDialog {
+        x: 0; y: 0;
+        width: root.width;
+        height: root.height;
+        u: root.u;
+        save-clicked(site, user, pw) => { return root.save-password-clicked(site, user, pw); }
+        close-requested => { root.add-open = false; }
+    }
+
+    if root.delete-open : ConfirmDeleteDialog {
+        x: 0; y: 0;
+        width: root.width;
+        height: root.height;
+        u: root.u;
+        name: root.passwords[root.delete-row].website;
+        confirm-clicked => { return root.delete-password-clicked(root.delete-row); }
+        close-requested => { root.delete-open = false; }
+    }
 }
 
 // ======================= WINDOW: picks which screen shows =======================
 export component MainWindow inherits Window {
     title: "Castellum";
 
-    // Starting size only. Everything inside scales with the window.
     preferred-width: 960px;
     preferred-height: 540px;
     min-width: 480px;
@@ -1159,24 +1468,27 @@ export component MainWindow inherits Window {
     background: @linear-gradient(180deg, #4f6a64 0%, #4f6a64 65%, #222e2c 100%);
 
     // ---- Public API for Rust ----
-    in property <float> ui-scale: 1.0;               // future resolution/zoom setting
+    in property <float> ui-scale: 1.0;
     in-out property <Screen> screen: Screen.key-setup;
-    in property <string> display-key;                // set from Rust for random keys
-    in-out property <string> access-key-text;        // the revealed key (empty = hidden)
+    in property <string> display-key;
+    in-out property <string> access-key-text;
     in property <string> error-text;
     in property <bool> busy;
     in property <[PasswordEntry]> passwords;
+    in property <int> total-count;
+    in-out property <string> search-text;
     callback continue-clicked(bool, string);
     callback create-clicked(string, string);
     callback login-clicked(string);
     callback back-clicked();
     callback toggle-key-visibility();
-    callback add-password-clicked();
     callback search-changed(string);
+    pure callback fetch-secret(int) -> string;
+    callback save-password-clicked(string, string, string) -> bool;
+    callback delete-password-clicked(int) -> bool;
     callback copy-username-clicked(int);
     callback copy-password-clicked(int);
 
-    // ---- Layout unit: 1% of window width (kept to 16:9 so it never overflows) ----
     property <length> u: min(self.width, self.height * 16 / 9) / 100 * ui-scale;
 
     if root.screen == Screen.key-setup : KeySetupScreen {
@@ -1212,9 +1524,13 @@ export component MainWindow inherits Window {
         u: root.u;
         key-text <=> root.access-key-text;
         passwords: root.passwords;
+        total-count: root.total-count;
+        search-text <=> root.search-text;
         toggle-key-visibility => { root.toggle-key-visibility(); }
-        add-password-clicked => { root.add-password-clicked(); }
         search-changed(text) => { root.search-changed(text); }
+        fetch-secret(i) => { return root.fetch-secret(i); }
+        save-password-clicked(site, user, pw) => { return root.save-password-clicked(site, user, pw); }
+        delete-password-clicked(i) => { return root.delete-password-clicked(i); }
         copy-username-clicked(i) => { root.copy-username-clicked(i); }
         copy-password-clicked(i) => { root.copy-password-clicked(i); }
     }

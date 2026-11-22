@@ -2,25 +2,58 @@ slint::include_modules!();
 
 use std::sync::{Arc, Mutex};
 
+use slint::{ModelRc, SharedString, VecModel};
 use zeroize::Zeroizing;
 
-use crate::vault::{self, KeyChoice, VaultError};
+use crate::vault::{self, Entry, KeyChoice, VaultError};
 
 const MIN_PASSWORD_LEN: usize = 12;
 
-pub fn run() -> Result<(), slint::PlatformError> {
-    let window = MainWindow::new()?;
+/// Everything the app remembers while it is running.
+#[derive(Default)]
+struct AppState {
+    /// The vault key. Only exists after a successful login.
+    key: Option<Zeroizing<[u8; 32]>>,
+    /// All saved logins, kept sorted by website.
+    entries: Vec<Entry>,
+    /// For each row on screen, the index of its entry in `entries` (search can hide some).
+    visible: Vec<usize>,
+}
 
-    // TEMPORARY: sample rows to check the layout and scrolling. Delete once real storage exists.
-    let sample: Vec<PasswordEntry> = (1..=20)
-        .map(|i| PasswordEntry {
-            website: format!("example-site-{i}.com").into(),
-            username: format!("user_{i}").into(),
-            password: format!("not-a-real-password-{i}").into(),
+type Shared = Arc<Mutex<AppState>>;
+
+/// Rebuilds the list on screen from `entries`, keeping only rows that match `query`.
+fn refresh(w: &MainWindow, st: &mut AppState, query: &str) {
+    let query = query.trim().to_lowercase();
+
+    st.visible = st
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            query.is_empty()
+                || e.website.to_lowercase().contains(&query)
+                || e.username.to_lowercase().contains(&query)
+        })
+        .map(|(i, _)| i)
+        .collect();
+
+    // The screen only gets website and username. Passwords stay in Rust.
+    let rows: Vec<PasswordEntry> = st
+        .visible
+        .iter()
+        .map(|&i| PasswordEntry {
+            website: st.entries[i].website.as_str().into(),
+            username: st.entries[i].username.as_str().into(),
         })
         .collect();
 
-    window.set_passwords(slint::ModelRc::new(slint::VecModel::from(sample)));
+    w.set_passwords(ModelRc::new(VecModel::from(rows)));
+    w.set_total_count(st.entries.len() as i32);
+}
+
+pub fn run() -> Result<(), slint::PlatformError> {
+    let window = MainWindow::new()?;
 
     // Returning user: ask for the password. No vault yet: start at key setup (the default).
     if vault::vault_exists() {
@@ -30,8 +63,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
     // The key chosen on screen 1, held in memory until a password is set on screen 2.
     let pending: Arc<Mutex<Option<KeyChoice>>> = Arc::new(Mutex::new(None));
 
-    // The vault key, available only after a successful login.
-    let session: Arc<Mutex<Option<Zeroizing<[u8; 32]>>>> = Arc::new(Mutex::new(None));
+    let state: Shared = Arc::new(Mutex::new(AppState::default()));
 
     // ---- Key setup -> Create password ----
     {
@@ -106,10 +138,10 @@ pub fn run() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // ---- Login: decrypt the vault with the password ----
+    // ---- Login: decrypt the vault key, then load the saved passwords ----
     {
         let weak = window.as_weak();
-        let session = session.clone();
+        let state = state.clone();
         window.on_login_clicked(move |password| {
             let Some(w) = weak.upgrade() else { return };
 
@@ -123,21 +155,27 @@ pub fn run() -> Result<(), slint::PlatformError> {
 
             let password = Zeroizing::new(password.to_string());
             let weak = weak.clone();
-            let session = session.clone();
+            let state = state.clone();
 
             std::thread::spawn(move || {
-                let outcome = match vault::unlock_vault(&vault::vault_path(), &password) {
-                    Ok(key) => {
-                        *session.lock().unwrap() = Some(key);
-                        Ok(())
-                    }
-                    Err(e) => Err(e),
-                };
+                let outcome = (|| -> Result<(Zeroizing<[u8; 32]>, Vec<Entry>), VaultError> {
+                    let key = vault::unlock_vault(&vault::vault_path(), &password)?;
+                    let entries = vault::load_entries(&key)?;
+                    Ok((key, entries))
+                })();
 
                 let _ = weak.upgrade_in_event_loop(move |w| {
                     w.set_busy(false);
                     match outcome {
-                        Ok(()) => w.set_screen(Screen::MainMenu),
+                        Ok((key, entries)) => {
+                            let mut guard = state.lock().unwrap();
+                            let st = &mut *guard;
+                            st.key = Some(key);
+                            st.entries = entries;
+                            refresh(&w, st, "");
+                            w.set_search_text("".into());
+                            w.set_screen(Screen::MainMenu);
+                        }
                         Err(e) => w.set_error_text(e.to_string().into()),
                     }
                 });
@@ -162,7 +200,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
     // ---- Access key page: show or hide the key ----
     {
         let weak = window.as_weak();
-        let session = session.clone();
+        let state = state.clone();
         window.on_toggle_key_visibility(move || {
             let Some(w) = weak.upgrade() else { return };
 
@@ -172,10 +210,87 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 return;
             }
 
-            // The vault key only exists in `session` after a successful login
-            if let Some(key) = session.lock().unwrap().as_ref() {
+            if let Some(key) = state.lock().unwrap().key.as_ref() {
                 w.set_access_key_text(vault::format_key_wide(key).into());
             }
+        });
+    }
+
+    // ---- Search: filter the list as you type ----
+    {
+        let weak = window.as_weak();
+        let state = state.clone();
+        window.on_search_changed(move |text| {
+            let Some(w) = weak.upgrade() else { return };
+            let mut guard = state.lock().unwrap();
+            refresh(&w, &mut guard, &text);
+        });
+    }
+
+    // ---- Add password: encrypt and save, then show it in the list ----
+    {
+        let weak = window.as_weak();
+        let state = state.clone();
+        window.on_save_password_clicked(move |website, username, password| -> bool {
+            let Some(w) = weak.upgrade() else { return false };
+            let mut guard = state.lock().unwrap();
+            let st = &mut *guard;
+            let Some(key) = st.key.as_ref() else { return false };
+
+            // Work on a copy, so a failed save leaves everything as it was
+            let mut updated = st.entries.clone();
+            updated.push(Entry {
+                website: website.trim().to_string(),
+                username: username.trim().to_string(),
+                password: password.to_string(),
+            });
+            updated.sort_by_key(|e| e.website.to_lowercase());
+
+            if vault::save_entries(key, &updated).is_err() {
+                return false;
+            }
+            st.entries = updated;
+            refresh(&w, st, &w.get_search_text());
+            true
+        });
+    }
+
+    // ---- Delete password: remove, save, refresh ----
+    {
+        let weak = window.as_weak();
+        let state = state.clone();
+        window.on_delete_password_clicked(move |row| -> bool {
+            let Some(w) = weak.upgrade() else { return false };
+            let mut guard = state.lock().unwrap();
+            let st = &mut *guard;
+
+            // `row` is a position in the (possibly filtered) list on screen
+            let Some(&idx) = st.visible.get(row as usize) else { return false };
+            let Some(key) = st.key.as_ref() else { return false };
+
+            let mut updated = st.entries.clone();
+            updated.remove(idx);
+
+            if vault::save_entries(key, &updated).is_err() {
+                return false;
+            }
+            st.entries = updated;
+            refresh(&w, st, &w.get_search_text());
+            true
+        });
+    }
+
+    // ---- Reveal: the screen asks for one row's password only while it is showing ----
+    {
+        let state = state.clone();
+        window.on_fetch_secret(move |row| -> SharedString {
+            // try_lock: this runs while the screen redraws, so never wait on the lock
+            let Ok(st) = state.try_lock() else { return SharedString::default() };
+            st.visible
+                .get(row as usize)
+                .and_then(|&i| st.entries.get(i))
+                .map(|e| SharedString::from(e.password.as_str()))
+                .unwrap_or_default()
         });
     }
 
