@@ -86,6 +86,8 @@ pub enum VaultError {
     NotFound,
     NothingToSave,
     WrongPassword,
+    WrongKey,
+    TransferMissing,
     Corrupt,
     Io(io::Error),
     Crypto(&'static str),
@@ -98,6 +100,8 @@ impl fmt::Display for VaultError {
             VaultError::NotFound => write!(f, "No vault was found on this device."),
             VaultError::NothingToSave => write!(f, "Nothing to save. Go back and choose a key again."),
             VaultError::WrongPassword => write!(f, "Wrong password, or the vault file is damaged."),
+            VaultError::WrongKey => write!(f, "That key doesn't match this transfer file."),
+            VaultError::TransferMissing => write!(f, "No Castellum transfer file was found on that drive."),
             VaultError::Corrupt => write!(f, "A Castellum data file is damaged or from a different version."),
             VaultError::Io(e) => write!(f, "Could not read or write the vault: {e}"),
             VaultError::Crypto(msg) => write!(f, "Encryption error: {msg}"),
@@ -302,6 +306,134 @@ fn save_entries_at(path: &Path, key: &[u8; KEY_LEN], entries: &[Entry]) -> Resul
     write_private(path, &file_bytes)
 }
 
+// ------------------------------------------------------------------ transfer files
+
+/// Name of the file written to an external drive.
+pub const TRANSFER_FILE_NAME: &str = "castellum-transfer.cstx";
+
+// castellum-transfer.cstx: magic | version | key check | nonce | ciphertext+tag
+const XFER_MAGIC: &[u8; 4] = b"CSTX";
+const XFER_VERSION: u8 = 1;
+const KEY_CHECK_LEN: usize = 8;
+const XFER_HEADER_LEN: usize = 4 + 1 + KEY_CHECK_LEN + NONCE_LEN; // 25
+const MAX_TRANSFER_BYTES: u64 = 64 * 1024 * 1024; // refuse absurdly large files
+
+/// A short fingerprint of a key, stored in the file header. It lets an import say
+/// "wrong key" instead of "damaged file". It is derived under its own context, so it
+/// reveals nothing useful about the key itself.
+fn key_check(key: &[u8; KEY_LEN]) -> [u8; KEY_CHECK_LEN] {
+    let digest = blake3::derive_key("Castellum transfer key check v1", key);
+    let mut out = [0u8; KEY_CHECK_LEN];
+    out.copy_from_slice(&digest[..KEY_CHECK_LEN]);
+    out
+}
+
+/// Writes all `entries`, encrypted under the vault key, to `path` (on an external drive).
+pub fn export_transfer(path: &Path, key: &[u8; KEY_LEN], entries: &[Entry]) -> Result<(), VaultError> {
+    let json = Zeroizing::new(
+        serde_json::to_vec(entries).map_err(|_| VaultError::Crypto("could not serialize the list"))?,
+    );
+
+    // Same padding as passwords.bin: the file size doesn't reveal the exact entry count
+    let padded_len = json.len().div_ceil(PAD_TO).max(1) * PAD_TO;
+    let mut plain = Zeroizing::new(Vec::with_capacity(padded_len));
+    plain.extend_from_slice(&json);
+    plain.resize(padded_len, b' ');
+
+    let nonce = random_bytes::<NONCE_LEN>();
+    let mut file_bytes = Vec::with_capacity(XFER_HEADER_LEN + padded_len + TAG_LEN);
+    file_bytes.extend_from_slice(XFER_MAGIC);
+    file_bytes.push(XFER_VERSION);
+    file_bytes.extend_from_slice(&key_check(key));
+    file_bytes.extend_from_slice(&nonce);
+
+    let sealed = cipher(key)
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload { msg: &plain[..], aad: &file_bytes[..] },
+        )
+        .map_err(|_| VaultError::Crypto("encryption failed"))?;
+    file_bytes.extend_from_slice(&sealed);
+
+    write_private(path, &file_bytes)
+}
+
+/// Reads a transfer file and checks that it really is one.
+fn read_transfer(path: &Path) -> Result<Vec<u8>, VaultError> {
+    let size = match fs::metadata(path) {
+        Ok(meta) => meta.len(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(VaultError::TransferMissing),
+        Err(e) => return Err(e.into()),
+    };
+    if size > MAX_TRANSFER_BYTES {
+        return Err(VaultError::Corrupt);
+    }
+
+    let data = fs::read(path)?;
+    if data.len() < XFER_HEADER_LEN + TAG_LEN || data[..4] != XFER_MAGIC[..] || data[4] != XFER_VERSION {
+        return Err(VaultError::Corrupt);
+    }
+    Ok(data)
+}
+
+/// Was this transfer file made with `key`? (Checked from the header, nothing is decrypted.)
+pub fn transfer_is_for_key(path: &Path, key: &[u8; KEY_LEN]) -> Result<bool, VaultError> {
+    let data = read_transfer(path)?;
+    Ok(data[5..5 + KEY_CHECK_LEN] == key_check(key)[..])
+}
+
+/// Decrypts a transfer file with `key` (the key of the device it was made on).
+pub fn import_transfer(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<Entry>, VaultError> {
+    let data = read_transfer(path)?;
+    if data[5..5 + KEY_CHECK_LEN] != key_check(key)[..] {
+        return Err(VaultError::WrongKey);
+    }
+
+    let (header, sealed) = data.split_at(XFER_HEADER_LEN);
+    let nonce = &header[5 + KEY_CHECK_LEN..];
+    let plain = cipher(key)
+        .decrypt(Nonce::from_slice(nonce), Payload { msg: sealed, aad: header })
+        .map_err(|_| VaultError::Corrupt)?;
+    let plain = Zeroizing::new(plain);
+
+    serde_json::from_slice(&plain).map_err(|_| VaultError::Corrupt)
+}
+
+/// Turns a typed key back into bytes. Accepts the 64 hex digits as displayed, with or
+/// without dashes, spaces and line breaks. Returns None if it isn't exactly 64 hex digits.
+pub fn parse_key(text: &str) -> Option<Zeroizing<[u8; KEY_LEN]>> {
+    let digits: Zeroizing<String> =
+        Zeroizing::new(text.chars().filter(|c| !c.is_whitespace() && *c != '-').collect());
+    if digits.len() != KEY_LEN * 2 || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+
+    let mut out = Zeroizing::new([0u8; KEY_LEN]);
+    for (i, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&digits[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+/// Adds `incoming` entries to `existing`, skipping exact duplicates (same website,
+/// username and password). Returns the combined list, sorted by website, and how many
+/// entries were actually added.
+pub fn merge_entries(existing: &[Entry], incoming: &[Entry]) -> (Vec<Entry>, usize) {
+    let mut merged: Vec<Entry> = existing.to_vec();
+    let mut added = 0;
+    for entry in incoming {
+        let duplicate = merged.iter().any(|m| {
+            m.website == entry.website && m.username == entry.username && m.password == entry.password
+        });
+        if !duplicate {
+            merged.push(entry.clone());
+            added += 1;
+        }
+    }
+    merged.sort_by_key(|e| e.website.to_lowercase());
+    (merged, added)
+}
+
 // ------------------------------------------------------------------ helpers
 
 fn random_bytes<const N: usize>() -> [u8; N] {
@@ -432,5 +564,62 @@ mod tests {
         assert!(load_entries_at(&path, &key).unwrap().is_empty());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transfer_round_trip_and_key_rules() {
+        let dir = temp_dir("transfer");
+        let path = dir.join(TRANSFER_FILE_NAME);
+        let key = *generate_key();
+        let other = *generate_key();
+        let list = vec![entry("a.com", "u", "p1"), entry("b.com", "v", "p2")];
+
+        export_transfer(&path, &key, &list).unwrap();
+        assert!(transfer_is_for_key(&path, &key).unwrap());
+        assert!(!transfer_is_for_key(&path, &other).unwrap());
+        assert!(matches!(import_transfer(&path, &other), Err(VaultError::WrongKey)));
+
+        let got = import_transfer(&path, &key).unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[1].password, "p2");
+
+        // Nothing readable in the file, and a missing file is reported as such
+        let raw = fs::read(&path).unwrap();
+        assert!(!raw.windows(5).any(|w| w == b"a.com"));
+        assert!(matches!(
+            import_transfer(&dir.join("nope.cstx"), &key),
+            Err(VaultError::TransferMissing)
+        ));
+
+        // Flipping a byte is detected
+        let mut tampered = raw.clone();
+        let last = tampered.len() - 3;
+        tampered[last] ^= 1;
+        fs::write(&path, &tampered).unwrap();
+        assert!(matches!(import_transfer(&path, &key), Err(VaultError::Corrupt)));
+
+        // Merging skips exact duplicates and keeps the list sorted
+        let existing = vec![entry("a.com", "u", "p1"), entry("c.com", "w", "p3")];
+        let (merged, added) = merge_entries(&existing, &got);
+        assert_eq!(added, 1);
+        assert_eq!(merged.len(), 3);
+        assert_eq!(merged[0].website, "a.com");
+        assert_eq!(merged[1].website, "b.com");
+        assert_eq!(merged[2].website, "c.com");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_key_accepts_the_displayed_formats() {
+        let key = *generate_key();
+        assert_eq!(*parse_key(&format_key(&key)).unwrap(), key);
+        assert_eq!(*parse_key(&format_key_wide(&key)).unwrap(), key);
+        assert_eq!(*parse_key(&format!("  {}  ", format_key(&key).to_uppercase())).unwrap(), key);
+
+        assert!(parse_key("not a key").is_none());
+        assert!(parse_key(&"+1".repeat(32)).is_none()); // signs aren't hex digits
+        assert!(parse_key(&format!("{}0", format_key(&key))).is_none()); // 65 digits
+        assert!(parse_key("").is_none());
     }
 }
