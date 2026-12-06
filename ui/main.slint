@@ -884,6 +884,265 @@ component NavLabel inherits Rectangle {
     }
 }
 
+// ======================= DIALOG: external drive transfer =======================
+export struct DriveInfo {
+    name: string,
+    detail: string,
+}
+
+component TransferDialog inherits Rectangle {
+    in property <length> u;
+    in property <bool> import-mode;               // false = write to a drive, true = read from one
+    in property <[DriveInfo]> drives;
+    in property <bool> busy;
+    in property <string> error-text;
+    in property <string> success-text;
+    in property <bool> needs-key;                 // show the field for the other device's key
+    callback refresh-clicked();
+    callback write-clicked(int);                  // drive index
+    callback import-clicked(int, string, string); // drive index, this device's password, other key
+    callback close-requested();
+
+    property <int> selected: -1;
+    property <bool> done: root.success-text != "";
+    property <bool> can-act: root.done || (root.selected >= 0 && !root.busy);
+
+    // Vertical positions, so the dialog grows when the key field appears
+    property <length> list-y: u * 8.4;
+    property <length> list-h: u * 11.5;
+    property <length> msg-y: root.import-mode
+        ? (root.needs-key ? u * 31.4 : u * 26.2)
+        : u * 20.8;
+    property <length> btn-y: root.msg-y + u * 3.2;
+
+    // Dimmed backdrop that also swallows clicks, so nothing underneath can be pressed
+    Rectangle { width: parent.width; height: parent.height; background: #000000a0; }
+    TouchArea { }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: u * 36;
+        height: root.btn-y + u * 6.2;
+        background: @linear-gradient(180deg, #96b898 0%, #84a587 100%);
+        border-radius: u * 2.2;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: u * 3;
+        drop-shadow-offset-y: u * 1;
+
+        Text {
+            x: 0; y: u * 2.2;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: root.import-mode ? "Import from external drive" : "Write to external drive";
+            font-size: u * 1.8;
+            color: Theme.ink;
+        }
+
+        Text {
+            x: u * 2.4; y: u * 5.2;
+            width: parent.width - u * 4.8;
+            height: u * 2.6;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            text: root.import-mode
+                ? "Pick the drive that holds your Castellum transfer file."
+                : "Pick the drive to save an encrypted copy of your passwords to.";
+            font-size: u * 1.05;
+            color: Theme.ink;
+        }
+
+        // ---- Drive list ----
+        Rectangle {
+            x: u * 2.4; y: root.list-y;
+            width: parent.width - u * 4.8;
+            height: root.list-h;
+            background: #ffffff40;
+            border-radius: u * 1;
+
+            if root.drives.length == 0 : Text {
+                width: parent.width; height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                text: root.import-mode
+                    ? "No drive with a transfer file found.\nPlug it in, then press Refresh."
+                    : "No external drive found.\nPlug one in, then press Refresh.";
+                font-size: u * 1.2;
+                color: Theme.ink;
+            }
+
+            if root.drives.length > 0 : ListView {
+                x: u * 0.6; y: u * 0.6;
+                width: parent.width - u * 1.2;
+                height: parent.height - u * 1.2;
+
+                for drive[i] in root.drives : Rectangle {
+                    height: root.u * 4.2;
+                    border-radius: root.u * 0.8;
+                    background: root.selected == i ? #ffffffa0
+                              : row-touch.has-hover ? #ffffff60
+                              : transparent;
+                    animate background { duration: 150ms; }
+
+                    Text {
+                        x: root.u * 1; y: root.u * 0.4;
+                        width: parent.width - root.u * 2;
+                        overflow: elide;
+                        text: drive.name;
+                        font-size: root.u * 1.3;
+                        font-weight: 700;
+                        color: Theme.ink;
+                    }
+                    Text {
+                        x: root.u * 1; y: root.u * 2.2;
+                        width: parent.width - root.u * 2;
+                        overflow: elide;
+                        text: drive.detail;
+                        font-size: root.u * 0.95;
+                        color: Theme.ink-muted;
+                    }
+                    row-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.selected = i; }
+                    }
+                }
+            }
+        }
+
+        // ---- Import only: this device's password, and the other device's key if needed ----
+        if root.import-mode : Text {
+            x: u * 2.4; y: u * 20.9;
+            text: "This device's password:";
+            font-size: u * 1.2;
+            color: Theme.ink;
+        }
+        pw-input := LineEdit {
+            x: u * 2.4; y: u * 22.5;
+            width: parent.width - u * 4.8;
+            height: u * 3;
+            visible: root.import-mode;
+            input-type: password;
+            font-size: u * 1.2;
+            enabled: !root.busy && !root.done;
+        }
+
+        if root.import-mode && root.needs-key : Text {
+            x: u * 2.4; y: u * 26.3;
+            text: "Key from the other device (64 digits):";
+            font-size: u * 1.2;
+            color: Theme.ink;
+        }
+        key-input := LineEdit {
+            x: u * 2.4; y: u * 27.9;
+            width: parent.width - u * 4.8;
+            height: u * 3;
+            visible: root.import-mode && root.needs-key;
+            input-type: password;
+            font-size: u * 1.2;
+            enabled: !root.busy && !root.done;
+        }
+
+        // ---- Error or success message ----
+        Text {
+            x: u * 2.4; y: root.msg-y;
+            width: parent.width - u * 4.8;
+            height: u * 2.4;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: root.done ? root.success-text : root.error-text;
+            font-size: u * 1.05;
+            color: root.done ? #1f5a34 : #8a1f17;
+        }
+
+        // ---- Refresh ----
+        Rectangle {
+            x: u * 2.4; y: root.btn-y;
+            width: u * 8; height: u * 4;
+            border-radius: self.height / 2;
+            visible: !root.done;
+            opacity: root.busy ? 0.5 : 1;
+            background: refresh-touch.pressed ? #ffffff40
+                      : refresh-touch.has-hover ? #ffffff80
+                      : #ffffff55;
+            animate background { duration: 150ms; }
+
+            Text {
+                width: parent.width; height: parent.height;
+                horizontal-alignment: center; vertical-alignment: center;
+                text: "Refresh"; font-size: u * 1.3; color: Theme.ink;
+            }
+            refresh-touch := TouchArea {
+                enabled: !root.busy;
+                mouse-cursor: pointer;
+                clicked => { root.selected = -1; root.refresh-clicked(); }
+            }
+        }
+
+        // ---- Cancel ----
+        Rectangle {
+            x: parent.width - self.width - u * 2.4 - u * 11.8;
+            y: root.btn-y;
+            width: u * 9.5; height: u * 4;
+            border-radius: self.height / 2;
+            visible: !root.done;
+            opacity: root.busy ? 0.5 : 1;
+            background: cancel-touch.pressed ? #ffffff40
+                      : cancel-touch.has-hover ? #ffffff80
+                      : #ffffff55;
+            animate background { duration: 150ms; }
+
+            Text {
+                width: parent.width; height: parent.height;
+                horizontal-alignment: center; vertical-alignment: center;
+                text: "Cancel"; font-size: u * 1.3; color: Theme.ink;
+            }
+            cancel-touch := TouchArea {
+                enabled: !root.busy;
+                mouse-cursor: pointer;
+                clicked => { root.close-requested(); }
+            }
+        }
+
+        // ---- Write / Import / Done ----
+        Rectangle {
+            x: parent.width - self.width - u * 2.4;
+            y: root.btn-y;
+            width: u * 11; height: u * 4;
+            border-radius: self.height / 2;
+            opacity: root.can-act ? 1 : 0.5;
+            background: act-touch.pressed ? Theme.accent-pressed
+                      : act-touch.has-hover ? Theme.accent-hover
+                      : Theme.accent;
+            animate background { duration: 150ms; }
+
+            Text {
+                width: parent.width; height: parent.height;
+                horizontal-alignment: center; vertical-alignment: center;
+                text: root.done ? "Done"
+                    : root.busy ? "Working..."
+                    : root.import-mode ? "Import"
+                    : "Write";
+                font-size: u * 1.4;
+                color: Theme.ink;
+            }
+            act-touch := TouchArea {
+                enabled: root.can-act;
+                mouse-cursor: pointer;
+                clicked => {
+                    if (root.done) {
+                        root.close-requested();
+                    } else if (root.import-mode) {
+                        root.import-clicked(root.selected, pw-input.text, key-input.text);
+                    } else {
+                        root.write-clicked(root.selected);
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ======================= access key =======================
 
 component AccessKeyPage inherits Rectangle {
@@ -891,6 +1150,7 @@ component AccessKeyPage inherits Rectangle {
     in property <string> key-text;      // empty = hidden, otherwise the key is shown
     callback toggle-clicked();
     callback usb-clicked();
+    callback import-clicked();
 
     width: u * 74;
     height: u * 37;
@@ -999,6 +1259,40 @@ component AccessKeyPage inherits Rectangle {
         usb-touch := TouchArea {
             clicked => { root.usb-clicked(); }
         }
+
+
+    // ---- Import button (reads a transfer file from an external drive) ----
+    Rectangle {
+        x: u * 46.4; y: u * 17;
+        width: u * 26; height: u * 13.4;
+        border-radius: u * 3.3;
+        background: import-touch.pressed ? #243a2a
+                  : import-touch.has-hover ? #335039
+                  : #2b4431;
+        animate background { duration: 150ms; }
+
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: u * 1.2;
+            width: u * 13; height: u * 5.6;
+            image-fit: contain;
+            source: Icons.usb;
+        }
+        Text {
+            x: 0; y: u * 7.8;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: "Import passwords\nfrom external drive";
+            font-size: u * 1.5;
+            color: Theme.on-dark;
+        }
+        import-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.import-clicked(); }
+        }
+    }
+
+
     }
 
     // ---- Info button (hover to show popup) ----
@@ -1302,8 +1596,17 @@ component MainMenuScreen inherits Rectangle {
     in-out property <string> key-text;       // the revealed key; empty means hidden
     in property <[PasswordEntry]> passwords;
     in property <int> total-count;
+    in property <string> toast-text;
+    in property <[DriveInfo]> drives;
+    in property <bool> transfer-busy;
+    in property <string> transfer-error;
+    in property <string> transfer-success;
+    in property <bool> import-needs-key;
     in-out property <string> search-text;
     pure callback fetch-secret(int) -> string;
+    callback scan-drives(bool);
+    callback export-to-drive(int);
+    callback import-from-drive(int, string, string);
     callback access-key-clicked();
     callback passwords-clicked();
     callback settings-clicked();
@@ -1318,6 +1621,8 @@ component MainMenuScreen inherits Rectangle {
     // Dialog state
     in-out property <bool> add-open: false;
     in-out property <bool> delete-open: false;
+    in-out property <bool> transfer-open: false;
+    in-out property <bool> transfer-import: false;
     property <int> delete-row: 0;
 
     property <length> pad: u * 1.3;
@@ -1333,7 +1638,16 @@ component MainMenuScreen inherits Rectangle {
         u: root.u;
         key-text: root.key-text;
         toggle-clicked => { root.toggle-key-visibility(); }
-        usb-clicked => { root.usb-clicked(); }
+        usb-clicked => {
+            root.transfer-import = false;
+            root.transfer-open = true;
+            root.scan-drives(false);
+        }
+        import-clicked => {
+            root.transfer-import = true;
+            root.transfer-open = true;
+            root.scan-drives(true);
+        }
     }
 
     if root.page == Page.passwords : PasswordsPage {
@@ -1435,7 +1749,47 @@ component MainMenuScreen inherits Rectangle {
         label: "Settings";
     }
 
+    // ---- Toast: a short confirmation message, e.g. after copying ----
+    if root.toast-text != "" : Rectangle {
+        x: root.side-w + (root.width - root.side-w - self.width) / 2;
+        y: root.height - self.height - root.u * 3;
+        width: root.u * 30;
+        height: root.u * 4.4;
+        border-radius: self.height / 2;
+        background: #1f3324e6;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: root.u * 1.5;
+        drop-shadow-offset-y: root.u * 0.4;
+
+        Text {
+            width: parent.width;
+            height: parent.height;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: root.toast-text;
+            font-size: root.u * 1.4;
+            color: Theme.on-dark;
+        }
+    }
+
     // ---- Dialogs (last, so they sit above everything, including the sidebar) ----
+    if root.transfer-open : TransferDialog {
+        x: 0; y: 0;
+        width: root.width;
+        height: root.height;
+        u: root.u;
+        import-mode: root.transfer-import;
+        drives: root.drives;
+        busy: root.transfer-busy;
+        error-text: root.transfer-error;
+        success-text: root.transfer-success;
+        needs-key: root.import-needs-key;
+        refresh-clicked => { root.scan-drives(root.transfer-import); }
+        write-clicked(i) => { root.export-to-drive(i); }
+        import-clicked(i, pw, key) => { root.import-from-drive(i, pw, key); }
+        close-requested => { root.transfer-open = false; }
+    }
+
     if root.add-open : AddPasswordDialog {
         x: 0; y: 0;
         width: root.width;
@@ -1476,7 +1830,16 @@ export component MainWindow inherits Window {
     in property <bool> busy;
     in property <[PasswordEntry]> passwords;
     in property <int> total-count;
+    in property <string> toast-text;
+    in property <[DriveInfo]> drives;
+    in property <bool> transfer-busy;
+    in property <string> transfer-error;
+    in property <string> transfer-success;
+    in property <bool> import-needs-key;
     in-out property <string> search-text;
+    callback scan-drives(bool);
+    callback export-to-drive(int);
+    callback import-from-drive(int, string, string);
     callback continue-clicked(bool, string);
     callback create-clicked(string, string);
     callback login-clicked(string);
@@ -1490,6 +1853,35 @@ export component MainWindow inherits Window {
     callback copy-password-clicked(int);
 
     property <length> u: min(self.width, self.height * 16 / 9) / 100 * ui-scale;
+
+    // ---- Clipboard bridge ----
+    // Slint's own text-field code already knows how to reach the system clipboard on
+    // Windows, macOS, X11 and Wayland. This hidden field lets the Rust side use it.
+    clip-input := TextInput {
+        x: -200px;
+        y: -200px;
+        width: 20px;
+        height: 20px;
+        opacity: 0;
+        enabled: false;
+    }
+
+    public function copy-to-clipboard(text: string) {
+        clip-input.text = text;
+        clip-input.select-all();
+        clip-input.copy();
+        clip-input.text = "";
+    }
+
+    public function read-clipboard() -> string {
+        clip-input.text = "";
+        clip-input.paste();
+        return clip-input.text;
+    }
+
+    public function reset-clipboard-bridge() {
+        clip-input.text = "";
+    }
 
     if root.screen == Screen.key-setup : KeySetupScreen {
         width: parent.width;
@@ -1526,6 +1918,15 @@ export component MainWindow inherits Window {
         passwords: root.passwords;
         total-count: root.total-count;
         search-text <=> root.search-text;
+        toast-text: root.toast-text;
+        drives: root.drives;
+        transfer-busy: root.transfer-busy;
+        transfer-error: root.transfer-error;
+        transfer-success: root.transfer-success;
+        import-needs-key: root.import-needs-key;
+        scan-drives(imp) => { root.scan-drives(imp); }
+        export-to-drive(i) => { root.export-to-drive(i); }
+        import-from-drive(i, pw, key) => { root.import-from-drive(i, pw, key); }
         toggle-key-visibility => { root.toggle-key-visibility(); }
         search-changed(text) => { root.search-changed(text); }
         fetch-secret(i) => { return root.fetch-secret(i); }
