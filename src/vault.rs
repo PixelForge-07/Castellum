@@ -119,7 +119,7 @@ impl From<io::Error> for VaultError {
 
 // ------------------------------------------------------------------ key generation
 
-/// Generates a random 256-bit key.
+/// Generates a random 64 digit key.
 pub fn generate_key() -> Zeroizing<[u8; KEY_LEN]> {
     let mut os_bytes = Zeroizing::new([0u8; KEY_LEN]);
     getrandom::fill(&mut os_bytes[..]).expect("OS randomness unavailable");
