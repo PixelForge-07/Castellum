@@ -5,5 +5,3 @@ mod vault;
 fn main() {
     ui::run().unwrap();
 }
-
-//Carmy comment
