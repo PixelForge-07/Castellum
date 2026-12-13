@@ -1,26 +1,258 @@
-import { LineEdit, ListView } from "std-widgets.slint";
+import { LineEdit, ListView, ScrollView, Palette } from "std-widgets.slint";
 
 // Which screen is showing. Add a new entry here for every screen you build.
 export enum Screen { key-setup, create-password, login, main-menu }
 export enum Page { home, access-key, passwords, settings }
 
 // ---- Colors ----
-// Named Theme (not Palette) so it can't clash with the built-in Palette in std-widgets
-global Theme {
-    out property <color> card-border: #c2ebc4;
-    out property <color> field: #f3f5f3;
-    out property <color> accent: #c4f2d0;
-    out property <color> accent-hover: #e0fbe8;
-    out property <color> accent-pressed: #a9e3b9;
-    out property <color> ink: #14201a;
-    out property <color> ink-muted: #14201acc;
-    out property <color> outline: #3b4a40;
-    out property <color> app-bg: #5c7b6e;
-    out property <color> nav-circle: #89ac8d;
-    out property <color> nav-circle-hover: #a9cdae;
-    out property <color> on-dark: #e8f3ea;
-    out property <color> warning: #ffb4a8;
+
+export struct ThemeColors {
+    window-top: color,
+    window-bottom: color,
+    app-bg: color,
+    card-top: color,
+    card-bottom: color,
+    panel-top: color,
+    panel-bottom: color,
+    ink: color,
+    ink-muted: color,
+    on-dark: color,
+    icon: color,
+    icon-on-panel: color,
+    accent: color,
+    accent-hover: color,
+    accent-pressed: color,
+    nav-circle: color,
+    nav-circle-hover: color,
+    field: color,
+    deep: color,
+    deep-hover: color,
+    deep-pressed: color,
+    veil: color,
+    veil-hover: color,
+    veil-selected: color,
+    veil-row-hover: color,
+    veil-pressed: color,
+    panel-hover: color,
+    pill-hover: color,
+    pill-pressed: color,
+    radio-border: color,
+    error: color,
+    warning: color,
+    success: color,
+    danger: color,
+    danger-hover: color,
+    danger-pressed: color,
+    toast: color,
 }
+
+// Colors for the whole app. Change `mode` to switch theme.
+export global Theme {
+    // 0 = Skog, 1 = Sakura, 2 = Light, 3 = Midnight
+    in-out property <int> mode: 0;
+
+    out property <[ThemeColors]> palettes: [
+        {  // Skog
+            window-top: #4f6a64,
+            window-bottom: #222e2c,
+            app-bg: #5c7b6e,
+            card-top: #96b898,
+            card-bottom: #84a587,
+            panel-top: #4b7153,
+            panel-bottom: #3e5f45,
+            ink: #14201a,
+            ink-muted: #14201acc,
+            on-dark: #e8f3ea,
+            icon: #000000,
+            icon-on-panel: #000000,
+            accent: #c4f2d0,
+            accent-hover: #e0fbe8,
+            accent-pressed: #a9e3b9,
+            nav-circle: #89ac8d,
+            nav-circle-hover: #a9cdae,
+            field: #f3f5f3,
+            deep: #2b4431,
+            deep-hover: #335039,
+            deep-pressed: #243a2a,
+            veil: #ffffff55,
+            veil-hover: #ffffff80,
+            veil-selected: #ffffffa0,
+            veil-row-hover: #ffffff60,
+            veil-pressed: #ffffff40,
+            panel-hover: #ffffff26,
+            pill-hover: #00000018,
+            pill-pressed: #00000030,
+            radio-border: #6f8573,
+            error: #8a1f17,
+            warning: #ffb4a8,
+            success: #1f5a34,
+            danger: #dc8b7e,
+            danger-hover: #e8a094,
+            danger-pressed: #c4695a,
+            toast: #1f3324e6,
+        },
+        {  // Sakura
+            window-top: #e8a9bd,
+            window-bottom: #6b3a50,
+            app-bg: #d99bb0,
+            card-top: #f9d3df,
+            card-bottom: #efb5c7,
+            panel-top: #a85d78,
+            panel-bottom: #8f4a65,
+            ink: #3b1a27,
+            ink-muted: #3b1a27cc,
+            on-dark: #fff2f6,
+            icon: #3b1a27,
+            icon-on-panel: #fff2f6,
+            accent: #ffe6ee,
+            accent-hover: #fff3f7,
+            accent-pressed: #f6c8d6,
+            nav-circle: #f4c4d2,
+            nav-circle-hover: #f9d6e0,
+            field: #fff8fa,
+            deep: #8a4660,
+            deep-hover: #99546f,
+            deep-pressed: #763a52,
+            veil: #ffffff55,
+            veil-hover: #ffffff80,
+            veil-selected: #ffffffa0,
+            veil-row-hover: #ffffff60,
+            veil-pressed: #ffffff40,
+            panel-hover: #ffffff26,
+            pill-hover: #00000018,
+            pill-pressed: #00000030,
+            radio-border: #b0687f,
+            error: #9b1030,
+            warning: #ffe9a8,
+            success: #1f6b3d,
+            danger: #d9776f,
+            danger-hover: #e58f87,
+            danger-pressed: #c4655d,
+            toast: #5e2f44e6,
+        },
+        {  // Light
+            window-top: #ffffff,
+            window-bottom: #e6ebf1,
+            app-bg: #f2f4f8,
+            card-top: #ffffff,
+            card-bottom: #f4f6fa,
+            panel-top: #eceff4,
+            panel-bottom: #e1e6ed,
+            ink: #12161b,
+            ink-muted: #12161bb3,
+            on-dark: #12161b,
+            icon: #12161b,
+            icon-on-panel: #12161b,
+            accent: #d3e2ff,
+            accent-hover: #e4edff,
+            accent-pressed: #b9cff7,
+            nav-circle: #dde3ea,
+            nav-circle-hover: #cdd5df,
+            field: #ffffff,
+            deep: #d8dfe8,
+            deep-hover: #cdd5df,
+            deep-pressed: #c0c9d5,
+            veil: #00000010,
+            veil-hover: #0000001c,
+            veil-selected: #0000002e,
+            veil-row-hover: #00000016,
+            veil-pressed: #00000026,
+            panel-hover: #00000014,
+            pill-hover: #00000012,
+            pill-pressed: #00000026,
+            radio-border: #8e98a5,
+            error: #b3261e,
+            warning: #b3261e,
+            success: #1b6e3a,
+            danger: #f0a29a,
+            danger-hover: #f5b5ae,
+            danger-pressed: #e48a82,
+            toast: #ffffffee,
+        },
+        {  // Midnight
+            window-top: #0c1226,
+            window-bottom: #03050d,
+            app-bg: #0b1020,
+            card-top: #1b2440,
+            card-bottom: #151c33,
+            panel-top: #141b30,
+            panel-bottom: #0f1526,
+            ink: #e7ecff,
+            ink-muted: #e7ecffb3,
+            on-dark: #e7ecff,
+            icon: #e7ecff,
+            icon-on-panel: #e7ecff,
+            accent: #4a63d8,
+            accent-hover: #6178e8,
+            accent-pressed: #3a4fb8,
+            nav-circle: #232d4d,
+            nav-circle-hover: #2e3a62,
+            field: #20284a,
+            deep: #1a2342,
+            deep-hover: #232e55,
+            deep-pressed: #131a33,
+            veil: #ffffff14,
+            veil-hover: #ffffff26,
+            veil-selected: #ffffff3d,
+            veil-row-hover: #ffffff1f,
+            veil-pressed: #ffffff30,
+            panel-hover: #ffffff1a,
+            pill-hover: #ffffff14,
+            pill-pressed: #ffffff29,
+            radio-border: #6b7aa8,
+            error: #ff8a80,
+            warning: #ffb4a8,
+            success: #7be0a0,
+            danger: #b94a48,
+            danger-hover: #cf5d5a,
+            danger-pressed: #9d3d3b,
+            toast: #05070dee,
+        },
+    ];
+
+    out property <color> window-top: palettes[mode].window-top;
+    out property <color> window-bottom: palettes[mode].window-bottom;
+    out property <color> app-bg: palettes[mode].app-bg;
+    out property <color> card-top: palettes[mode].card-top;
+    out property <color> card-bottom: palettes[mode].card-bottom;
+    out property <color> panel-top: palettes[mode].panel-top;
+    out property <color> panel-bottom: palettes[mode].panel-bottom;
+    out property <color> ink: palettes[mode].ink;
+    out property <color> ink-muted: palettes[mode].ink-muted;
+    out property <color> on-dark: palettes[mode].on-dark;
+    out property <color> icon: palettes[mode].icon;
+    out property <color> icon-on-panel: palettes[mode].icon-on-panel;
+    out property <color> accent: palettes[mode].accent;
+    out property <color> accent-hover: palettes[mode].accent-hover;
+    out property <color> accent-pressed: palettes[mode].accent-pressed;
+    out property <color> nav-circle: palettes[mode].nav-circle;
+    out property <color> nav-circle-hover: palettes[mode].nav-circle-hover;
+    out property <color> field: palettes[mode].field;
+    out property <color> deep: palettes[mode].deep;
+    out property <color> deep-hover: palettes[mode].deep-hover;
+    out property <color> deep-pressed: palettes[mode].deep-pressed;
+    out property <color> veil: palettes[mode].veil;
+    out property <color> veil-hover: palettes[mode].veil-hover;
+    out property <color> veil-selected: palettes[mode].veil-selected;
+    out property <color> veil-row-hover: palettes[mode].veil-row-hover;
+    out property <color> veil-pressed: palettes[mode].veil-pressed;
+    out property <color> panel-hover: palettes[mode].panel-hover;
+    out property <color> pill-hover: palettes[mode].pill-hover;
+    out property <color> pill-pressed: palettes[mode].pill-pressed;
+    out property <color> radio-border: palettes[mode].radio-border;
+    out property <color> error: palettes[mode].error;
+    out property <color> warning: palettes[mode].warning;
+    out property <color> success: palettes[mode].success;
+    out property <color> danger: palettes[mode].danger;
+    out property <color> danger-hover: palettes[mode].danger-hover;
+    out property <color> danger-pressed: palettes[mode].danger-pressed;
+    out property <color> toast: palettes[mode].toast;
+
+    // Colors you had added to the old Theme, kept as they were
+    out property <color> card-border: #c2ebc4;
+    out property <color> outline: #3b4a40;
+}
+
 
 //---- icons ----
 global Icons {
@@ -47,8 +279,8 @@ component RadioDot inherits Rectangle {
     height: u * 1.9;
     border-radius: self.width / 2;
     border-width: u * 0.15;
-    border-color: selected ? Theme.ink : #6f8573;
-    background: #ffffff55;
+    border-color: selected ? Theme.ink : Theme.radio-border;
+    background: Theme.veil;
     animate border-color { duration: 150ms; }
 
     Rectangle {
@@ -84,7 +316,7 @@ component KeySetupScreen inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: u * 25;
         height: u * 37.5;
-        background: @linear-gradient(180deg, #96b898 0%, #84a587 100%);
+        background: @linear-gradient(180deg, Theme.card-top 0%, Theme.card-bottom 100%);
         border-radius: u * 2.2;
         drop-shadow-color: #00000066;
         drop-shadow-blur: u * 3;
@@ -92,6 +324,7 @@ component KeySetupScreen inherits Rectangle {
 
         // IMAGE SLOT: key icon
         Image {
+            colorize: Theme.icon;
             x: (parent.width - self.width) / 2;
             y: u * 1.4;
             width: u * 12.5;
@@ -153,7 +386,7 @@ component KeySetupScreen inherits Rectangle {
             vertical-alignment: center;
             text: "Enter your key";
             font-size: u * 1.3;
-            color: #5f6f65;
+            color: Theme.ink-muted;
             visible: root.custom-key == "";
             opacity: root.use-custom-key ? 1 : 0.6;
             animate opacity { duration: 150ms; }
@@ -195,6 +428,7 @@ component KeySetupScreen inherits Rectangle {
 
             // IMAGE SLOT: arrow icon
             Image {
+                colorize: Theme.icon;
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 width: parent.width * 0.6;
@@ -220,6 +454,7 @@ component KeySetupScreen inherits Rectangle {
 
             // IMAGE SLOT: info icon
             Image {
+                colorize: Theme.icon;
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 width: parent.width * 0.7;
@@ -274,12 +509,13 @@ component CopyButton inherits Rectangle {
     width: u * 2.6;
     height: u * 2.6;
     border-radius: u * 0.6;
-    background: copy-touch.pressed ? #00000030
-              : copy-touch.has-hover ? #00000018
+    background: copy-touch.pressed ? Theme.pill-pressed
+              : copy-touch.has-hover ? Theme.pill-hover
               : transparent;
     animate background { duration: 150ms; }
 
     Image {
+        colorize: Theme.icon;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: parent.width * 0.62;
@@ -301,8 +537,8 @@ component TrashButton inherits Rectangle {
     width: u * 3.4;
     height: u * 3.4;
     border-radius: self.width / 2;
-    background: trash-touch.pressed ? #ffffff40
-              : trash-touch.has-hover ? #ffffff26
+    background: trash-touch.pressed ? Theme.veil-pressed
+              : trash-touch.has-hover ? Theme.panel-hover
               : transparent;
     animate background { duration: 150ms; }
 
@@ -395,10 +631,11 @@ component PasswordRow inherits Rectangle {
             y: (parent.height - self.height) / 2;
             width: u * 3.4; height: u * 2.6;
             border-radius: u * 0.8;
-            background: eye-touch.has-hover ? #00000018 : transparent;
+            background: eye-touch.has-hover ? Theme.pill-hover : transparent;
             animate background { duration: 150ms; }
 
             Image {
+                colorize: Theme.icon;
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 width: u * 2.4;
@@ -469,6 +706,7 @@ component PasswordsPage inherits Rectangle {
         border-radius: self.height / 2;
 
         Image {
+            colorize: Theme.icon;
             x: u * 1.4;
             y: (parent.height - self.height) / 2;
             width: u * 2.2; height: u * 2.2;
@@ -510,6 +748,7 @@ component PasswordsPage inherits Rectangle {
         animate background { duration: 150ms; }
 
         Image {
+            colorize: Theme.icon;
             x: u * 1.6;
             y: (parent.height - self.height) / 2;
             width: u * 2; height: u * 2;
@@ -568,7 +807,7 @@ component PasswordsPage inherits Rectangle {
         x: 0; y: root.card-y;
         width: root.width;
         height: root.height - root.card-y - u * 1.6;
-        background: @linear-gradient(180deg, #4b7153 0%, #3e5f45 100%);
+        background: @linear-gradient(180deg, Theme.panel-top 0%, Theme.panel-bottom 100%);
         border-radius: u * 3;
         drop-shadow-color: #00000066;
         drop-shadow-blur: u * 3;
@@ -618,7 +857,7 @@ component PasswordScreen inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: u * 25;
         height: u * 43;
-        background: @linear-gradient(180deg, #96b898 0%, #84a587 100%);
+        background: @linear-gradient(180deg, Theme.card-top 0%, Theme.card-bottom 100%);
         border-radius: u * 2.2;
         drop-shadow-color: #00000066;
         drop-shadow-blur: u * 3;
@@ -658,7 +897,7 @@ component PasswordScreen inherits Rectangle {
             x: u * 2; y: u * 10.8;
             width: parent.width - u * 4;
             height: u * 9;
-            background: #ffffff55;
+            background: Theme.veil;
             border-radius: u * 1;
 
             Text {
@@ -712,7 +951,7 @@ component PasswordScreen inherits Rectangle {
             vertical-alignment: center;
             text: root.error-text;
             font-size: u * 1.0;
-            color: #8a1f17;
+            color: Theme.error;
         }
 
         // ---- Create button ----
@@ -759,13 +998,14 @@ component LoginScreen inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: u * 25;
         height: u * 29;
-        background: @linear-gradient(180deg, #96b898 0%, #84a587 100%);
+        background: @linear-gradient(180deg, Theme.card-top 0%, Theme.card-bottom 100%);
         border-radius: u * 2.2;
         drop-shadow-color: #00000066;
         drop-shadow-blur: u * 3;
         drop-shadow-offset-y: u * 1;
 
         Image {
+            colorize: Theme.icon;
             x: (parent.width - self.width) / 2;
             y: u * 2;
             width: u * 10;
@@ -803,7 +1043,7 @@ component LoginScreen inherits Rectangle {
             vertical-alignment: center;
             text: root.error-text;
             font-size: u * 1.0;
-            color: #8a1f17;
+            color: Theme.error;
         }
 
         Rectangle {
@@ -853,6 +1093,7 @@ component NavButton inherits Rectangle {
     animate background { duration: 150ms; }
 
     Image {
+        colorize: Theme.icon;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: parent.width * root.icon-scale;
@@ -924,7 +1165,7 @@ component TransferDialog inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: u * 36;
         height: root.btn-y + u * 6.2;
-        background: @linear-gradient(180deg, #96b898 0%, #84a587 100%);
+        background: @linear-gradient(180deg, Theme.card-top 0%, Theme.card-bottom 100%);
         border-radius: u * 2.2;
         drop-shadow-color: #00000066;
         drop-shadow-blur: u * 3;
@@ -957,7 +1198,7 @@ component TransferDialog inherits Rectangle {
             x: u * 2.4; y: root.list-y;
             width: parent.width - u * 4.8;
             height: root.list-h;
-            background: #ffffff40;
+            background: Theme.veil-pressed;
             border-radius: u * 1;
 
             if root.drives.length == 0 : Text {
@@ -979,8 +1220,8 @@ component TransferDialog inherits Rectangle {
                 for drive[i] in root.drives : Rectangle {
                     height: root.u * 4.2;
                     border-radius: root.u * 0.8;
-                    background: root.selected == i ? #ffffffa0
-                              : row-touch.has-hover ? #ffffff60
+                    background: root.selected == i ? Theme.veil-selected
+                              : row-touch.has-hover ? Theme.veil-row-hover
                               : transparent;
                     animate background { duration: 150ms; }
 
@@ -1052,7 +1293,7 @@ component TransferDialog inherits Rectangle {
             vertical-alignment: center;
             text: root.done ? root.success-text : root.error-text;
             font-size: u * 1.05;
-            color: root.done ? #1f5a34 : #8a1f17;
+            color: root.done ? Theme.success : Theme.error;
         }
 
         // ---- Refresh ----
@@ -1062,9 +1303,9 @@ component TransferDialog inherits Rectangle {
             border-radius: self.height / 2;
             visible: !root.done;
             opacity: root.busy ? 0.5 : 1;
-            background: refresh-touch.pressed ? #ffffff40
-                      : refresh-touch.has-hover ? #ffffff80
-                      : #ffffff55;
+            background: refresh-touch.pressed ? Theme.veil-pressed
+                      : refresh-touch.has-hover ? Theme.veil-hover
+                      : Theme.veil;
             animate background { duration: 150ms; }
 
             Text {
@@ -1087,9 +1328,9 @@ component TransferDialog inherits Rectangle {
             border-radius: self.height / 2;
             visible: !root.done;
             opacity: root.busy ? 0.5 : 1;
-            background: cancel-touch.pressed ? #ffffff40
-                      : cancel-touch.has-hover ? #ffffff80
-                      : #ffffff55;
+            background: cancel-touch.pressed ? Theme.veil-pressed
+                      : cancel-touch.has-hover ? Theme.veil-hover
+                      : Theme.veil;
             animate background { duration: 150ms; }
 
             Text {
@@ -1154,7 +1395,7 @@ component AccessKeyPage inherits Rectangle {
 
     width: u * 74;
     height: u * 37;
-    background: @linear-gradient(180deg, #4b7153 0%, #3e5f45 100%);
+    background: @linear-gradient(180deg, Theme.panel-top 0%, Theme.panel-bottom 100%);
     border-radius: u * 2.2;
     drop-shadow-color: #00000066;
     drop-shadow-blur: u * 3;
@@ -1162,6 +1403,7 @@ component AccessKeyPage inherits Rectangle {
 
     // IMAGE SLOT: key icon
     Image {
+        colorize: Theme.icon-on-panel;
         x: u * 7; y: u * 3;
         width: u * 9; height: u * 9;
         image-fit: contain;
@@ -1173,10 +1415,11 @@ component AccessKeyPage inherits Rectangle {
         x: u * 18.1; y: u * 3.1;
         width: u * 3.6; height: u * 2.8;
         border-radius: u * 0.8;
-        background: eye-touch.has-hover ? #ffffff26 : transparent;
+        background: eye-touch.has-hover ? Theme.panel-hover : transparent;
         animate background { duration: 150ms; }
 
         Image {
+            colorize: Theme.icon-on-panel;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: parent.width * 0.8;
@@ -1236,12 +1479,13 @@ component AccessKeyPage inherits Rectangle {
         x: u * 8.2; y: u * 17;
         width: u * 26; height: u * 13.4;
         border-radius: u * 3.3;
-        background: usb-touch.pressed ? #243a2a
-                  : usb-touch.has-hover ? #335039
-                  : #2b4431;
+        background: usb-touch.pressed ? Theme.deep-pressed
+                  : usb-touch.has-hover ? Theme.deep-hover
+                  : Theme.deep;
         animate background { duration: 150ms; }
 
         Image {
+            colorize: Theme.icon-on-panel;
             x: (parent.width - self.width) / 2;
             y: u * 1.2;
             width: u * 13; height: u * 5.6;
@@ -1266,12 +1510,13 @@ component AccessKeyPage inherits Rectangle {
         x: u * 30; y: u * 0;
         width: u * 26; height: u * 13.4;
         border-radius: u * 3.3;
-        background: import-touch.pressed ? #243a2a
-                  : import-touch.has-hover ? #335039
-                  : #2b4431;
+        background: import-touch.pressed ? Theme.deep-pressed
+                  : import-touch.has-hover ? Theme.deep-hover
+                  : Theme.deep;
         animate background { duration: 150ms; }
 
         Image {
+            colorize: Theme.icon-on-panel;
             x: (parent.width - self.width) / 2;
             y: u * 1.2;
             width: u * 13; height: u * 5.6;
@@ -1305,6 +1550,7 @@ component AccessKeyPage inherits Rectangle {
 
         // IMAGE SLOT: info icon
         Image {
+            colorize: Theme.icon;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: parent.width * 0.7;
@@ -1371,7 +1617,7 @@ component AddPasswordDialog inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: u * 28;
         height: u * 31.5;
-        background: @linear-gradient(180deg, #96b898 0%, #84a587 100%);
+        background: @linear-gradient(180deg, Theme.card-top 0%, Theme.card-bottom 100%);
         border-radius: u * 2.2;
         drop-shadow-color: #00000066;
         drop-shadow-blur: u * 3;
@@ -1423,7 +1669,7 @@ component AddPasswordDialog inherits Rectangle {
             vertical-alignment: center;
             text: root.error;
             font-size: u * 1.0;
-            color: #8a1f17;
+            color: Theme.error;
         }
 
         // ---- Cancel ----
@@ -1432,9 +1678,9 @@ component AddPasswordDialog inherits Rectangle {
             y: u * 25.8;
             width: u * 11; height: u * 4;
             border-radius: self.height / 2;
-            background: cancel-touch.pressed ? #ffffff40
-                      : cancel-touch.has-hover ? #ffffff80
-                      : #ffffff55;
+            background: cancel-touch.pressed ? Theme.veil-pressed
+                      : cancel-touch.has-hover ? Theme.veil-hover
+                      : Theme.veil;
             animate background { duration: 150ms; }
 
             Text {
@@ -1489,7 +1735,7 @@ component ConfirmDeleteDialog inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: u * 28;
         height: u * 19;
-        background: @linear-gradient(180deg, #96b898 0%, #84a587 100%);
+        background: @linear-gradient(180deg, Theme.card-top 0%, Theme.card-bottom 100%);
         border-radius: u * 2.2;
         drop-shadow-color: #00000066;
         drop-shadow-blur: u * 3;
@@ -1532,7 +1778,7 @@ component ConfirmDeleteDialog inherits Rectangle {
             vertical-alignment: center;
             text: root.error;
             font-size: u * 1.0;
-            color: #8a1f17;
+            color: Theme.error;
         }
 
         // ---- Cancel ----
@@ -1541,9 +1787,9 @@ component ConfirmDeleteDialog inherits Rectangle {
             y: u * 13.4;
             width: u * 11; height: u * 4;
             border-radius: self.height / 2;
-            background: no-touch.pressed ? #ffffff40
-                      : no-touch.has-hover ? #ffffff80
-                      : #ffffff55;
+            background: no-touch.pressed ? Theme.veil-pressed
+                      : no-touch.has-hover ? Theme.veil-hover
+                      : Theme.veil;
             animate background { duration: 150ms; }
 
             Text {
@@ -1563,9 +1809,9 @@ component ConfirmDeleteDialog inherits Rectangle {
             y: u * 13.4;
             width: u * 11; height: u * 4;
             border-radius: self.height / 2;
-            background: yes-touch.pressed ? #c4695a
-                      : yes-touch.has-hover ? #e8a094
-                      : #dc8b7e;
+            background: yes-touch.pressed ? Theme.danger-pressed
+                      : yes-touch.has-hover ? Theme.danger-hover
+                      : Theme.danger;
             animate background { duration: 150ms; }
 
             Text {
@@ -1588,6 +1834,500 @@ component ConfirmDeleteDialog inherits Rectangle {
 }
 
 
+// ======================= SETTINGS =======================
+component ChoiceChip inherits Rectangle {
+    in property <length> u;
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+
+    height: u * 4;
+    border-radius: self.height / 2;
+    background: root.selected ? Theme.accent
+              : chip-touch.pressed ? Theme.accent-pressed
+              : chip-touch.has-hover ? Theme.nav-circle-hover
+              : Theme.nav-circle;
+    animate background { duration: 150ms; }
+
+    Text {
+        width: parent.width; height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: root.label;
+        font-size: u * 1.3;
+        color: Theme.ink;
+    }
+    chip-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ActionButton inherits Rectangle {
+    in property <length> u;
+    in property <string> label;
+    callback clicked();
+
+    height: u * 4.4;
+    border-radius: self.height / 2;
+    background: action-touch.pressed ? Theme.accent-pressed
+              : action-touch.has-hover ? Theme.accent-hover
+              : Theme.accent;
+    animate background { duration: 150ms; }
+
+    Text {
+        width: parent.width; height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: root.label;
+        font-size: u * 1.4;
+        color: Theme.ink;
+    }
+    action-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ThemeChip inherits Rectangle {
+    in property <length> u;
+    in property <int> index;
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+
+    width: u * 14;
+    height: u * 9.4;
+    border-radius: u * 1.4;
+    background: root.selected ? Theme.accent
+              : theme-touch.has-hover ? Theme.nav-circle-hover
+              : Theme.nav-circle;
+    animate background { duration: 150ms; }
+
+    // A tiny preview of this theme's colors
+    Rectangle {
+        x: u * 0.8; y: u * 0.8;
+        width: parent.width - u * 1.6;
+        height: u * 5.2;
+        border-radius: u * 0.8;
+        clip: true;
+        background: Theme.palettes[root.index].app-bg;
+
+        Rectangle {
+            x: 0; y: 0;
+            width: parent.width * 0.3;
+            height: parent.height;
+            background: Theme.palettes[root.index].panel-top;
+        }
+        Rectangle {
+            x: parent.width * 0.065;
+            y: parent.height * 0.2;
+            width: parent.width * 0.17;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.palettes[root.index].accent;
+        }
+        Rectangle {
+            x: parent.width * 0.4;
+            y: parent.height * 0.2;
+            width: parent.width * 0.5;
+            height: parent.height * 0.6;
+            border-radius: u * 0.6;
+            background: Theme.palettes[root.index].card-top;
+        }
+    }
+
+    Text {
+        x: 0; y: u * 6.4;
+        width: parent.width;
+        horizontal-alignment: center;
+        text: root.label;
+        font-size: u * 1.3;
+        color: Theme.ink;
+    }
+    theme-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component SettingsPage inherits Rectangle {
+    in property <length> u;
+    in property <string> app-version;
+    in property <string> data-folder;
+    in property <int> ui-scale-percent;
+    in property <int> clipboard-secs;
+    callback theme-clicked(int);
+    callback scale-clicked(int);
+    callback clipboard-clicked(int);
+    callback change-password-clicked();
+    callback change-key-clicked();
+    callback lock-clicked();
+
+    Text {
+        x: 0; y: u * 1.2;
+        text: "Settings";
+        font-size: u * 2.4;
+        color: Theme.ink;
+    }
+
+    Rectangle {
+        x: 0; y: u * 5.4;
+        width: root.width;
+        height: root.height - u * 7;
+        background: @linear-gradient(180deg, Theme.panel-top 0%, Theme.panel-bottom 100%);
+        border-radius: u * 3;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: u * 3;
+        drop-shadow-offset-y: u * 1;
+
+        ScrollView {
+            x: 0; y: u * 0.8;
+            width: parent.width;
+            height: parent.height - u * 1.6;
+            content-width: self.width;
+            content-height: u * 58;
+
+            // ---- Appearance ----
+            Text { x: u * 3; y: u * 1.2; text: "Appearance"; font-size: u * 1.7; font-weight: 700; color: Theme.on-dark; }
+            Text { x: u * 3; y: u * 4; text: "Theme"; font-size: u * 1.15; color: Theme.on-dark; opacity: 0.75; }
+            ThemeChip { u: root.u; x: u * 3;    y: u * 5.8; index: 0; label: "Skog";     selected: Theme.mode == 0; clicked => { root.theme-clicked(0); } }
+            ThemeChip { u: root.u; x: u * 18.4; y: u * 5.8; index: 1; label: "Sakura";   selected: Theme.mode == 1; clicked => { root.theme-clicked(1); } }
+            ThemeChip { u: root.u; x: u * 33.8; y: u * 5.8; index: 2; label: "Light";    selected: Theme.mode == 2; clicked => { root.theme-clicked(2); } }
+            ThemeChip { u: root.u; x: u * 49.2; y: u * 5.8; index: 3; label: "Midnight"; selected: Theme.mode == 3; clicked => { root.theme-clicked(3); } }
+
+            Text { x: u * 3; y: u * 16.6; text: "Interface size"; font-size: u * 1.15; color: Theme.on-dark; opacity: 0.75; }
+            ChoiceChip { u: root.u; x: u * 3;  y: u * 18.4; width: u * 15; label: "Small";       selected: root.ui-scale-percent == 85;  clicked => { root.scale-clicked(85); } }
+            ChoiceChip { u: root.u; x: u * 19; y: u * 18.4; width: u * 15; label: "Normal";      selected: root.ui-scale-percent == 100; clicked => { root.scale-clicked(100); } }
+            ChoiceChip { u: root.u; x: u * 35; y: u * 18.4; width: u * 15; label: "Large";       selected: root.ui-scale-percent == 115; clicked => { root.scale-clicked(115); } }
+            ChoiceChip { u: root.u; x: u * 51; y: u * 18.4; width: u * 15; label: "Extra large"; selected: root.ui-scale-percent == 130; clicked => { root.scale-clicked(130); } }
+
+            // ---- Security ----
+            Text { x: u * 3; y: u * 25.4; text: "Security"; font-size: u * 1.7; font-weight: 700; color: Theme.on-dark; }
+            ActionButton { u: root.u; x: u * 3;  y: u * 28.2; width: u * 20; label: "Change password";   clicked => { root.change-password-clicked(); } }
+            ActionButton { u: root.u; x: u * 24; y: u * 28.2; width: u * 22; label: "Change access key"; clicked => { root.change-key-clicked(); } }
+            ActionButton { u: root.u; x: u * 47; y: u * 28.2; width: u * 14; label: "Lock now";          clicked => { root.lock-clicked(); } }
+            Text {
+                x: u * 3; y: u * 33.6;
+                width: root.width - u * 12;
+                wrap: word-wrap;
+                text: "Your password opens Castellum on this device. Your access key encrypts your passwords.";
+                font-size: u * 1;
+                color: Theme.on-dark;
+                opacity: 0.75;
+            }
+
+            // ---- Clipboard ----
+            Text { x: u * 3; y: u * 37.2; text: "Clipboard"; font-size: u * 1.7; font-weight: 700; color: Theme.on-dark; }
+            Text { x: u * 3; y: u * 40; text: "Clear copied usernames and passwords after"; font-size: u * 1.15; color: Theme.on-dark; opacity: 0.75; }
+            ChoiceChip { u: root.u; x: u * 3;  y: u * 41.8; width: u * 11; label: "15 s";  selected: root.clipboard-secs == 15; clicked => { root.clipboard-clicked(15); } }
+            ChoiceChip { u: root.u; x: u * 15; y: u * 41.8; width: u * 11; label: "30 s";  selected: root.clipboard-secs == 30; clicked => { root.clipboard-clicked(30); } }
+            ChoiceChip { u: root.u; x: u * 27; y: u * 41.8; width: u * 11; label: "60 s";  selected: root.clipboard-secs == 60; clicked => { root.clipboard-clicked(60); } }
+            ChoiceChip { u: root.u; x: u * 39; y: u * 41.8; width: u * 11; label: "Never"; selected: root.clipboard-secs == 0;  clicked => { root.clipboard-clicked(0); } }
+
+            // ---- About ----
+            Text { x: u * 3; y: u * 48.6; text: "About"; font-size: u * 1.7; font-weight: 700; color: Theme.on-dark; }
+            Text { x: u * 3; y: u * 51.4; text: "Castellum " + root.app-version; font-size: u * 1.2; color: Theme.on-dark; }
+            Text {
+                x: u * 3; y: u * 53.6;
+                width: root.width - u * 12;
+                overflow: elide;
+                text: "Data folder: " + root.data-folder;
+                font-size: u * 1.05;
+                color: Theme.on-dark;
+                opacity: 0.75;
+            }
+        }
+    }
+}
+
+// ======================= DIALOG: change password =======================
+component ChangePasswordDialog inherits Rectangle {
+    in property <length> u;
+    in property <bool> busy;
+    in property <string> error-text;
+    in property <string> success-text;
+    callback submit-clicked(string, string, string);   // current, new, confirm
+    callback close-requested();
+
+    property <bool> done: root.success-text != "";
+
+    init => { current-input.focus(); }
+
+    // Dimmed backdrop that also swallows clicks, so nothing underneath can be pressed
+    Rectangle { width: parent.width; height: parent.height; background: #000000a0; }
+    TouchArea { }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: u * 30;
+        height: u * 35;
+        background: @linear-gradient(180deg, Theme.card-top 0%, Theme.card-bottom 100%);
+        border-radius: u * 2.2;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: u * 3;
+        drop-shadow-offset-y: u * 1;
+
+        Text {
+            x: 0; y: u * 2.2;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: "Change password";
+            font-size: u * 1.8;
+            color: Theme.ink;
+        }
+
+        Text { x: u * 2.4; y: u * 6.4; text: "Current password:"; font-size: u * 1.2; color: Theme.ink; }
+        current-input := LineEdit {
+            x: u * 2.4; y: u * 8;
+            width: parent.width - u * 4.8; height: u * 3;
+            input-type: password;
+            font-size: u * 1.2;
+            enabled: !root.busy && !root.done;
+        }
+
+        Text { x: u * 2.4; y: u * 12; text: "New password:"; font-size: u * 1.2; color: Theme.ink; }
+        new-input := LineEdit {
+            x: u * 2.4; y: u * 13.6;
+            width: parent.width - u * 4.8; height: u * 3;
+            input-type: password;
+            font-size: u * 1.2;
+            enabled: !root.busy && !root.done;
+        }
+
+        Text { x: u * 2.4; y: u * 17.6; text: "Confirm new password:"; font-size: u * 1.2; color: Theme.ink; }
+        confirm-input := LineEdit {
+            x: u * 2.4; y: u * 19.2;
+            width: parent.width - u * 4.8; height: u * 3;
+            input-type: password;
+            font-size: u * 1.2;
+            enabled: !root.busy && !root.done;
+        }
+
+        Text {
+            x: u * 2.4; y: u * 23.2;
+            width: parent.width - u * 4.8;
+            height: u * 4;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: root.done ? root.success-text : root.error-text;
+            font-size: u * 1.05;
+            color: root.done ? Theme.success : Theme.error;
+        }
+
+        // ---- Cancel ----
+        Rectangle {
+            x: parent.width / 2 - self.width - u * 0.8;
+            y: u * 28.2;
+            width: u * 11; height: u * 4;
+            border-radius: self.height / 2;
+            visible: !root.done;
+            opacity: root.busy ? 0.5 : 1;
+            background: cancel-touch.pressed ? Theme.veil-pressed
+                      : cancel-touch.has-hover ? Theme.veil-hover
+                      : Theme.veil;
+            animate background { duration: 150ms; }
+
+            Text {
+                width: parent.width; height: parent.height;
+                horizontal-alignment: center; vertical-alignment: center;
+                text: "Cancel"; font-size: u * 1.4; color: Theme.ink;
+            }
+            cancel-touch := TouchArea {
+                enabled: !root.busy;
+                mouse-cursor: pointer;
+                clicked => { root.close-requested(); }
+            }
+        }
+
+        // ---- Change / Done ----
+        Rectangle {
+            x: root.done ? (parent.width - self.width) / 2 : parent.width / 2 + u * 0.8;
+            y: u * 28.2;
+            width: u * 11; height: u * 4;
+            border-radius: self.height / 2;
+            opacity: (root.done || !root.busy) ? 1 : 0.5;
+            background: go-touch.pressed ? Theme.accent-pressed
+                      : go-touch.has-hover ? Theme.accent-hover
+                      : Theme.accent;
+            animate background { duration: 150ms; }
+
+            Text {
+                width: parent.width; height: parent.height;
+                horizontal-alignment: center; vertical-alignment: center;
+                text: root.done ? "Done" : root.busy ? "Working..." : "Change";
+                font-size: u * 1.4;
+                color: Theme.ink;
+            }
+            go-touch := TouchArea {
+                enabled: root.done || !root.busy;
+                mouse-cursor: pointer;
+                clicked => {
+                    if (root.done) {
+                        root.close-requested();
+                    } else {
+                        root.submit-clicked(current-input.text, new-input.text, confirm-input.text);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ======================= DIALOG: change access key =======================
+component ChangeKeyDialog inherits Rectangle {
+    in property <length> u;
+    in property <bool> busy;
+    in property <string> error-text;
+    in property <string> success-text;
+    callback submit-clicked(bool, string, string);   // use a custom key, the custom key, current password
+    callback close-requested();
+
+    property <bool> done: root.success-text != "";
+    property <bool> use-custom: false;
+
+    // Dimmed backdrop that also swallows clicks, so nothing underneath can be pressed
+    Rectangle { width: parent.width; height: parent.height; background: #000000a0; }
+    TouchArea { }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: u * 32;
+        height: u * 38;
+        background: @linear-gradient(180deg, Theme.card-top 0%, Theme.card-bottom 100%);
+        border-radius: u * 2.2;
+        drop-shadow-color: #00000066;
+        drop-shadow-blur: u * 3;
+        drop-shadow-offset-y: u * 1;
+
+        Text {
+            x: 0; y: u * 2.2;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: "Change access key";
+            font-size: u * 1.8;
+            color: Theme.ink;
+        }
+
+        Text {
+            x: u * 2.4; y: u * 5.4;
+            width: parent.width - u * 4.8;
+            height: u * 5.4;
+            wrap: word-wrap;
+            text: "A new access key re-encrypts all of your passwords. Anything you exported earlier, like a transfer drive, can then only be imported with the old key.";
+            font-size: u * 1.05;
+            color: Theme.ink;
+        }
+
+        // ---- Random or custom ----
+        TouchArea {
+            x: u * 1.5; y: u * 11.6; width: parent.width - u * 3; height: u * 3;
+            enabled: !root.busy && !root.done;
+            clicked => { root.use-custom = false; }
+        }
+        RadioDot { u: root.u; x: u * 2.4; y: u * 12.1; selected: !root.use-custom; }
+        Text { x: u * 5.4; y: u * 12; text: "Make a random key (recommended)"; font-size: u * 1.25; color: Theme.ink; }
+
+        TouchArea {
+            x: u * 1.5; y: u * 14.8; width: parent.width - u * 3; height: u * 3;
+            enabled: !root.busy && !root.done;
+            clicked => { root.use-custom = true; key-input.focus(); }
+        }
+        RadioDot { u: root.u; x: u * 2.4; y: u * 15.3; selected: root.use-custom; }
+        Text { x: u * 5.4; y: u * 15.2; text: "Use my own key"; font-size: u * 1.25; color: Theme.ink; }
+
+        key-input := LineEdit {
+            x: u * 5.4; y: u * 18.4;
+            width: parent.width - u * 7.8; height: u * 3;
+            input-type: password;
+            font-size: u * 1.2;
+            enabled: root.use-custom && !root.busy && !root.done;
+            opacity: root.use-custom ? 1 : 0.6;
+        }
+
+        Text { x: u * 2.4; y: u * 22.4; text: "Current password:"; font-size: u * 1.2; color: Theme.ink; }
+        pw-input := LineEdit {
+            x: u * 2.4; y: u * 24;
+            width: parent.width - u * 4.8; height: u * 3;
+            input-type: password;
+            font-size: u * 1.2;
+            enabled: !root.busy && !root.done;
+        }
+
+        Text {
+            x: u * 2.4; y: u * 27.8;
+            width: parent.width - u * 4.8;
+            height: u * 4.4;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: root.done ? root.success-text : root.error-text;
+            font-size: u * 1.05;
+            color: root.done ? Theme.success : Theme.error;
+        }
+
+        // ---- Cancel ----
+        Rectangle {
+            x: parent.width / 2 - self.width - u * 0.8;
+            y: u * 32.8;
+            width: u * 11; height: u * 4;
+            border-radius: self.height / 2;
+            visible: !root.done;
+            opacity: root.busy ? 0.5 : 1;
+            background: cancel-touch.pressed ? Theme.veil-pressed
+                      : cancel-touch.has-hover ? Theme.veil-hover
+                      : Theme.veil;
+            animate background { duration: 150ms; }
+
+            Text {
+                width: parent.width; height: parent.height;
+                horizontal-alignment: center; vertical-alignment: center;
+                text: "Cancel"; font-size: u * 1.4; color: Theme.ink;
+            }
+            cancel-touch := TouchArea {
+                enabled: !root.busy;
+                mouse-cursor: pointer;
+                clicked => { root.close-requested(); }
+            }
+        }
+
+        // ---- Change / Done ----
+        Rectangle {
+            x: root.done ? (parent.width - self.width) / 2 : parent.width / 2 + u * 0.8;
+            y: u * 32.8;
+            width: u * 11; height: u * 4;
+            border-radius: self.height / 2;
+            opacity: (root.done || !root.busy) ? 1 : 0.5;
+            background: go-touch.pressed ? Theme.accent-pressed
+                      : go-touch.has-hover ? Theme.accent-hover
+                      : Theme.accent;
+            animate background { duration: 150ms; }
+
+            Text {
+                width: parent.width; height: parent.height;
+                horizontal-alignment: center; vertical-alignment: center;
+                text: root.done ? "Done" : root.busy ? "Working..." : "Change";
+                font-size: u * 1.4;
+                color: Theme.ink;
+            }
+            go-touch := TouchArea {
+                enabled: root.done || !root.busy;
+                mouse-cursor: pointer;
+                clicked => {
+                    if (root.done) {
+                        root.close-requested();
+                    } else {
+                        root.submit-clicked(root.use-custom, key-input.text, pw-input.text);
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ======================= main menu =======================
 
 component MainMenuScreen inherits Rectangle {
@@ -1608,6 +2348,21 @@ component MainMenuScreen inherits Rectangle {
     callback export-to-drive(int);
     callback import-from-drive(int, string, string);
     callback access-key-clicked();
+    in property <string> app-version;
+    in property <string> data-folder;
+    in property <int> ui-scale-percent;
+    in property <int> clipboard-secs;
+    in property <bool> security-busy;
+    in-out property <string> security-error;
+    in-out property <string> security-success;
+    callback theme-selected(int);
+    callback scale-selected(int);
+    callback clipboard-secs-selected(int);
+    callback change-password-submitted(string, string, string);
+    callback change-key-submitted(bool, string, string);
+    callback lock-now();
+    in-out property <bool> password-dialog-open: false;
+    in-out property <bool> key-dialog-open: false;
     callback passwords-clicked();
     callback settings-clicked();
     callback toggle-key-visibility();
@@ -1667,12 +2422,38 @@ component MainMenuScreen inherits Rectangle {
         delete-clicked(i) => { root.delete-row = i; root.delete-open = true; }
     }
 
+    if root.page == Page.settings : SettingsPage {
+        x: root.side-w + root.u * 3;
+        y: 0;
+        width: root.width - root.side-w - root.u * 6;
+        height: root.height;
+        u: root.u;
+        app-version: root.app-version;
+        data-folder: root.data-folder;
+        ui-scale-percent: root.ui-scale-percent;
+        clipboard-secs: root.clipboard-secs;
+        theme-clicked(i) => { root.theme-selected(i); }
+        scale-clicked(p) => { root.scale-selected(p); }
+        clipboard-clicked(s) => { root.clipboard-secs-selected(s); }
+        change-password-clicked => {
+            root.security-error = "";
+            root.security-success = "";
+            root.password-dialog-open = true;
+        }
+        change-key-clicked => {
+            root.security-error = "";
+            root.security-success = "";
+            root.key-dialog-open = true;
+        }
+        lock-clicked => { root.lock-now(); }
+    }
+
     // ---- Sidebar ----
     Rectangle {
         x: 0; y: 0;
         width: root.side-w;
         height: root.pad * 2 + u * 6.2 + root.pitch * 2;
-        background: @linear-gradient(180deg, #4b7153 0%, #3e5f45 100%);
+        background: @linear-gradient(180deg, Theme.panel-top 0%, Theme.panel-bottom 100%);
         border-bottom-right-radius: u * 2.2;
         drop-shadow-color: #00000055;
         drop-shadow-blur: u * 2;
@@ -1756,7 +2537,7 @@ component MainMenuScreen inherits Rectangle {
         width: root.u * 30;
         height: root.u * 4.4;
         border-radius: self.height / 2;
-        background: #1f3324e6;
+        background: Theme.toast;
         drop-shadow-color: #00000066;
         drop-shadow-blur: root.u * 1.5;
         drop-shadow-offset-y: root.u * 0.4;
@@ -1773,6 +2554,30 @@ component MainMenuScreen inherits Rectangle {
     }
 
     // ---- Dialogs (last, so they sit above everything, including the sidebar) ----
+    if root.password-dialog-open : ChangePasswordDialog {
+        x: 0; y: 0;
+        width: root.width;
+        height: root.height;
+        u: root.u;
+        busy: root.security-busy;
+        error-text: root.security-error;
+        success-text: root.security-success;
+        submit-clicked(cur, np, conf) => { root.change-password-submitted(cur, np, conf); }
+        close-requested => { root.password-dialog-open = false; }
+    }
+
+    if root.key-dialog-open : ChangeKeyDialog {
+        x: 0; y: 0;
+        width: root.width;
+        height: root.height;
+        u: root.u;
+        busy: root.security-busy;
+        error-text: root.security-error;
+        success-text: root.security-success;
+        submit-clicked(custom, key, pw) => { root.change-key-submitted(custom, key, pw); }
+        close-requested => { root.key-dialog-open = false; }
+    }
+
     if root.transfer-open : TransferDialog {
         x: 0; y: 0;
         width: root.width;
@@ -1819,7 +2624,7 @@ export component MainWindow inherits Window {
     min-width: 480px;
     min-height: 270px;
 
-    background: @linear-gradient(180deg, #4f6a64 0%, #4f6a64 65%, #222e2c 100%);
+    background: @linear-gradient(180deg, Theme.window-top 0%, Theme.window-top 65%, Theme.window-bottom 100%);
 
     // ---- Public API for Rust ----
     in property <float> ui-scale: 1.0;
@@ -1831,6 +2636,19 @@ export component MainWindow inherits Window {
     in property <[PasswordEntry]> passwords;
     in property <int> total-count;
     in property <string> toast-text;
+    in-out property <int> ui-scale-percent: 100;
+    in-out property <int> clipboard-secs: 30;
+    in property <string> app-version;
+    in property <string> data-folder;
+    in property <bool> security-busy;
+    in-out property <string> security-error;
+    in-out property <string> security-success;
+    callback theme-changed(int);
+    callback scale-changed(int);
+    callback clipboard-secs-changed(int);
+    callback change-password-submitted(string, string, string);
+    callback change-key-submitted(bool, string, string);
+    callback lock-now();
     in property <[DriveInfo]> drives;
     in property <bool> transfer-busy;
     in property <string> transfer-error;
@@ -1852,7 +2670,14 @@ export component MainWindow inherits Window {
     callback copy-username-clicked(int);
     callback copy-password-clicked(int);
 
-    property <length> u: min(self.width, self.height * 16 / 9) / 100 * ui-scale;
+    property <length> u: min(self.width, self.height * 16 / 9) / 100 * (root.ui-scale-percent / 100);
+
+    // Switches the colors, and tells the standard widgets (text fields, scroll bars)
+    // to use a matching light or dark look
+    public function apply-theme(mode: int) {
+        Theme.mode = mode;
+        Palette.color-scheme = (mode == 0 || mode == 3) ? ColorScheme.dark : ColorScheme.light;
+    }
 
     // ---- Clipboard bridge ----
     // Slint's own text-field code already knows how to reach the system clipboard on
@@ -1919,6 +2744,19 @@ export component MainWindow inherits Window {
         total-count: root.total-count;
         search-text <=> root.search-text;
         toast-text: root.toast-text;
+        ui-scale-percent: root.ui-scale-percent;
+        clipboard-secs: root.clipboard-secs;
+        app-version: root.app-version;
+        data-folder: root.data-folder;
+        security-busy: root.security-busy;
+        security-error <=> root.security-error;
+        security-success <=> root.security-success;
+        theme-selected(i) => { root.apply-theme(i); root.theme-changed(i); }
+        scale-selected(p) => { root.ui-scale-percent = p; root.scale-changed(p); }
+        clipboard-secs-selected(s) => { root.clipboard-secs = s; root.clipboard-secs-changed(s); }
+        change-password-submitted(cur, np, conf) => { root.change-password-submitted(cur, np, conf); }
+        change-key-submitted(custom, key, pw) => { root.change-key-submitted(custom, key, pw); }
+        lock-now => { root.lock-now(); }
         drives: root.drives;
         transfer-busy: root.transfer-busy;
         transfer-error: root.transfer-error;

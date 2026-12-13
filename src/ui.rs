@@ -1,6 +1,6 @@
 slint::include_modules!();
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -9,12 +9,11 @@ use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
 use zeroize::Zeroizing;
 
 use crate::drives::{self, Drive};
+use crate::settings::Settings;
 use crate::vault::{self, Entry, KeyChoice, VaultError};
 
 const MIN_PASSWORD_LEN: usize = 12;
 
-/// How long a copied username or password stays on the clipboard.
-const CLIPBOARD_CLEAR_AFTER: Duration = Duration::from_secs(30);
 /// How long the "copied" message stays on screen.
 const TOAST_FOR: Duration = Duration::from_millis(2500);
 
@@ -263,6 +262,25 @@ fn wipe_if_ours(w: &MainWindow, copied: &RefCell<Option<Zeroizing<String>>>) {
 
 pub fn run() -> Result<(), slint::PlatformError> {
     let window = MainWindow::new()?;
+
+    // Saved preferences: theme, interface size and the clipboard timer
+    let settings = Rc::new(RefCell::new(Settings::load()));
+    {
+        let s = settings.borrow();
+        window.invoke_apply_theme(s.theme);
+        window.set_ui_scale_percent(s.ui_scale_percent);
+        window.set_clipboard_secs(s.clipboard_clear_secs as i32);
+    }
+    window.set_app_version(env!("CARGO_PKG_VERSION").into());
+    window.set_data_folder(
+        vault::vault_path()
+            .parent()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default()
+            .into(),
+    );
+    // How long copied text stays on the clipboard (0 = never wipe). Shared with the copy buttons.
+    let clipboard_secs = Rc::new(Cell::new(settings.borrow().clipboard_clear_secs));
 
     // Returning user: ask for the password. No vault yet: start at key setup (the default).
     if vault::vault_exists() {
@@ -627,6 +645,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
             let weak = window.as_weak();
             let state = state.clone();
             let copied = copied.clone();
+            let clipboard_secs = clipboard_secs.clone();
             move |row: i32, password: bool| {
                 let Some(w) = weak.upgrade() else { return };
 
@@ -646,15 +665,25 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 } else if put_on_clipboard(&w, &text) {
                     *copied.borrow_mut() = Some(text);
 
-                    // Starting the timer again replaces any earlier countdown
-                    let weak = weak.clone();
-                    let copied = copied.clone();
-                    clear_timer.start(TimerMode::SingleShot, CLIPBOARD_CLEAR_AFTER, move || {
-                        if let Some(w) = weak.upgrade() {
-                            wipe_if_ours(&w, &copied);
-                        }
-                    });
-                    format!("{what} copied. Clears in {} s", CLIPBOARD_CLEAR_AFTER.as_secs())
+                    let secs = clipboard_secs.get();
+                    if secs > 0 {
+                        // Starting the timer again replaces any earlier countdown
+                        let weak = weak.clone();
+                        let copied = copied.clone();
+                        clear_timer.start(
+                            TimerMode::SingleShot,
+                            Duration::from_secs(secs as u64),
+                            move || {
+                                if let Some(w) = weak.upgrade() {
+                                    wipe_if_ours(&w, &copied);
+                                }
+                            },
+                        );
+                        format!("{what} copied. Clears in {secs} s")
+                    } else {
+                        clear_timer.stop();
+                        format!("{what} copied")
+                    }
                 } else if cfg!(target_os = "linux") {
                     "Copy failed. Install wl-clipboard or xclip".to_string()
                 } else {
@@ -676,6 +705,167 @@ pub fn run() -> Result<(), slint::PlatformError> {
         window.on_copy_username_clicked(move |row| for_username(row, false));
         let for_password = do_copy.clone();
         window.on_copy_password_clicked(move |row| for_password(row, true));
+    }
+
+    // ---- Settings: remember the choices ----
+    {
+        let settings = settings.clone();
+        window.on_theme_changed(move |index| {
+            let mut s = settings.borrow_mut();
+            s.theme = index;
+            let _ = s.save();
+        });
+    }
+    {
+        let settings = settings.clone();
+        window.on_scale_changed(move |percent| {
+            let mut s = settings.borrow_mut();
+            s.ui_scale_percent = percent;
+            let _ = s.save();
+        });
+    }
+    {
+        let settings = settings.clone();
+        let clipboard_secs = clipboard_secs.clone();
+        window.on_clipboard_secs_changed(move |secs| {
+            let secs = secs.max(0) as u32;
+            clipboard_secs.set(secs);
+            let mut s = settings.borrow_mut();
+            s.clipboard_clear_secs = secs;
+            let _ = s.save();
+        });
+    }
+
+    // ---- Lock now: forget the key and every password, then show the login screen ----
+    {
+        let weak = window.as_weak();
+        let state = state.clone();
+        let copied = copied.clone();
+        window.on_lock_now(move || {
+            let Some(w) = weak.upgrade() else { return };
+
+            wipe_if_ours(&w, &copied);
+            {
+                let mut guard = state.lock().unwrap();
+                guard.key = None;
+                guard.entries.clear();
+                guard.visible.clear();
+                guard.drives.clear();
+            }
+
+            w.set_passwords(ModelRc::new(VecModel::from(Vec::<PasswordEntry>::new())));
+            w.set_total_count(0);
+            w.set_search_text("".into());
+            w.set_access_key_text("".into());
+            w.set_error_text("".into());
+            w.set_toast_text("".into());
+            w.set_security_error("".into());
+            w.set_security_success("".into());
+            w.set_screen(Screen::Login);
+        });
+    }
+
+    // ---- Change password: the vault key stays the same, only its lock changes ----
+    {
+        let weak = window.as_weak();
+        window.on_change_password_submitted(move |current, new_password, confirm| {
+            let Some(w) = weak.upgrade() else { return };
+
+            if current.is_empty() {
+                w.set_security_error("Enter your current password.".into());
+                return;
+            }
+            if new_password.chars().count() < MIN_PASSWORD_LEN {
+                w.set_security_error(
+                    format!("The new password needs at least {MIN_PASSWORD_LEN} characters.").into(),
+                );
+                return;
+            }
+            if new_password != confirm {
+                w.set_security_error("The new passwords don't match.".into());
+                return;
+            }
+
+            w.set_security_error("".into());
+            w.set_security_busy(true);
+
+            let current = Zeroizing::new(current.to_string());
+            let new_password = Zeroizing::new(new_password.to_string());
+            let weak = weak.clone();
+
+            // Argon2 runs twice and takes a couple of seconds, so keep it off the UI thread
+            std::thread::spawn(move || {
+                let result = vault::change_password(&vault::vault_path(), &current, &new_password);
+                let _ = weak.upgrade_in_event_loop(move |w| {
+                    w.set_security_busy(false);
+                    match result {
+                        Ok(()) => w.set_security_success(
+                            "Password changed. Use the new one the next time you open Castellum."
+                                .into(),
+                        ),
+                        Err(e) => w.set_security_error(e.to_string().into()),
+                    }
+                });
+            });
+        });
+    }
+
+    // ---- Change access key: re-encrypt every password under a new key ----
+    {
+        let weak = window.as_weak();
+        let state = state.clone();
+        window.on_change_key_submitted(move |use_custom, custom_key, password| {
+            let Some(w) = weak.upgrade() else { return };
+
+            if password.is_empty() {
+                w.set_security_error("Enter your current password.".into());
+                return;
+            }
+            let choice = if use_custom {
+                if custom_key.chars().count() < MIN_PASSWORD_LEN {
+                    w.set_security_error(
+                        format!("A custom key needs at least {MIN_PASSWORD_LEN} characters.").into(),
+                    );
+                    return;
+                }
+                KeyChoice::Custom(Zeroizing::new(custom_key.to_string()))
+            } else {
+                KeyChoice::Random(vault::generate_key())
+            };
+
+            let entries = state.lock().unwrap().entries.clone();
+            w.set_security_error("".into());
+            w.set_security_busy(true);
+
+            let password = Zeroizing::new(password.to_string());
+            let weak = weak.clone();
+            let state = state.clone();
+
+            std::thread::spawn(move || {
+                let result = vault::change_access_key(
+                    &vault::vault_path(),
+                    &vault::data_path(),
+                    &password,
+                    &choice,
+                    &entries,
+                );
+                let _ = weak.upgrade_in_event_loop(move |w| {
+                    w.set_security_busy(false);
+                    match result {
+                        Ok(new_key) => {
+                            state.lock().unwrap().key = Some(new_key);
+                            w.set_access_key_text("".into());
+                            w.set_security_success(
+                                "Your access key was changed and everything was re-encrypted. \
+                                 Find the new key on the Access Key page and keep a copy somewhere safe."
+                                    .into(),
+                            );
+                        }
+                        Err(e) => w.set_security_error(e.to_string().into()),
+                    }
+                });
+            });
+        });
     }
 
     // Closing the app: don't leave a copied password on the clipboard

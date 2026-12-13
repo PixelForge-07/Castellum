@@ -1,4 +1,5 @@
 mod drives;
+mod settings;
 mod ui;
 mod vault;
 

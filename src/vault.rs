@@ -119,7 +119,7 @@ impl From<io::Error> for VaultError {
 
 // ------------------------------------------------------------------ key generation
 
-/// Generates a random 64 digit key.
+/// Generates a random 256-bit key.
 pub fn generate_key() -> Zeroizing<[u8; KEY_LEN]> {
     let mut os_bytes = Zeroizing::new([0u8; KEY_LEN]);
     getrandom::fill(&mut os_bytes[..]).expect("OS randomness unavailable");
@@ -434,6 +434,126 @@ pub fn merge_entries(existing: &[Entry], incoming: &[Entry]) -> (Vec<Entry>, usi
     (merged, added)
 }
 
+// ------------------------------------------------------------------ changing the password or key
+
+/// Builds the contents of vault.bin: `vault_key` encrypted under a key derived from `password`.
+fn vault_file_bytes(
+    vault_key: &[u8; KEY_LEN],
+    kind: u8,
+    key_salt: &[u8; SALT_LEN],
+    password: &str,
+) -> Result<Vec<u8>, VaultError> {
+    let pw_salt = random_bytes::<SALT_LEN>();
+    let nonce = random_bytes::<NONCE_LEN>();
+
+    let mut header = Vec::with_capacity(HEADER_LEN);
+    header.extend_from_slice(MAGIC);
+    header.push(VERSION);
+    header.push(kind);
+    header.extend_from_slice(&pw_salt);
+    header.extend_from_slice(key_salt);
+    header.extend_from_slice(&nonce);
+
+    let wrap_key = stretch(password.as_bytes(), &pw_salt)?;
+    let sealed = cipher(&wrap_key)
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload { msg: &vault_key[..], aad: &header[..] },
+        )
+        .map_err(|_| VaultError::Crypto("encryption failed"))?;
+
+    let mut file_bytes = header;
+    file_bytes.extend_from_slice(&sealed);
+    Ok(file_bytes)
+}
+
+/// Builds the contents of passwords.bin: the list encrypted under `key`.
+fn entries_file_bytes(key: &[u8; KEY_LEN], entries: &[Entry]) -> Result<Vec<u8>, VaultError> {
+    let json = Zeroizing::new(
+        serde_json::to_vec(entries).map_err(|_| VaultError::Crypto("could not serialize the list"))?,
+    );
+    let padded_len = json.len().div_ceil(PAD_TO).max(1) * PAD_TO;
+    let mut plain = Zeroizing::new(Vec::with_capacity(padded_len));
+    plain.extend_from_slice(&json);
+    plain.resize(padded_len, b' ');
+
+    let nonce = random_bytes::<NONCE_LEN>();
+    let mut file_bytes = Vec::with_capacity(DATA_HEADER_LEN + padded_len + TAG_LEN);
+    file_bytes.extend_from_slice(DATA_MAGIC);
+    file_bytes.push(DATA_VERSION);
+    file_bytes.extend_from_slice(&nonce);
+
+    let sealed = cipher(key)
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload { msg: &plain[..], aad: &file_bytes[..] },
+        )
+        .map_err(|_| VaultError::Crypto("encryption failed"))?;
+    file_bytes.extend_from_slice(&sealed);
+    Ok(file_bytes)
+}
+
+/// Changes the master password. The vault key and the saved passwords stay exactly as they
+/// are; only the lock around the vault key is replaced.
+pub fn change_password(path: &Path, old_password: &str, new_password: &str) -> Result<(), VaultError> {
+    // This also proves the old password is right
+    let key = unlock_vault(path, old_password)?;
+
+    // Keep the kind of key (random or custom) and its salt as they were
+    let data = fs::read(path)?;
+    let kind = data[5];
+    let key_salt: [u8; SALT_LEN] = data[6 + SALT_LEN..6 + 2 * SALT_LEN]
+        .try_into()
+        .map_err(|_| VaultError::Corrupt)?;
+
+    let bytes = vault_file_bytes(&key, kind, &key_salt, new_password)?;
+    write_private(path, &bytes)
+}
+
+/// Switches to a new access key: every saved password is re-encrypted under it, and the new
+/// key is locked with the (unchanged) master password. Returns the new key.
+pub fn change_access_key(
+    vault_file: &Path,
+    data_file: &Path,
+    password: &str,
+    choice: &KeyChoice,
+    entries: &[Entry],
+) -> Result<Zeroizing<[u8; KEY_LEN]>, VaultError> {
+    // 1. The password proves the person is allowed to do this
+    unlock_vault(vault_file, password)?;
+
+    // 2. The new key. A custom key is stretched with a fresh salt of its own.
+    let key_salt = random_bytes::<SALT_LEN>();
+    let new_key: Zeroizing<[u8; KEY_LEN]> = match choice {
+        KeyChoice::Random(k) => k.clone(),
+        KeyChoice::Custom(text) => stretch(text.as_bytes(), &key_salt)?,
+    };
+
+    // 3. Build both new files completely before touching either one
+    let new_vault = vault_file_bytes(&new_key, choice.kind(), &key_salt, password)?;
+    let new_data = entries_file_bytes(&new_key, entries)?;
+
+    // 4. Swap them in. The old contents are kept in memory so a failure can be undone.
+    let old_data = match fs::read(data_file) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    write_private(data_file, &new_data)?;
+    if let Err(e) = write_private(vault_file, &new_vault) {
+        match old_data {
+            Some(bytes) => {
+                let _ = write_private(data_file, &bytes);
+            }
+            None => {
+                let _ = fs::remove_file(data_file);
+            }
+        }
+        return Err(e);
+    }
+    Ok(new_key)
+}
+
 // ------------------------------------------------------------------ helpers
 
 fn random_bytes<const N: usize>() -> [u8; N] {
@@ -621,5 +741,50 @@ mod tests {
         assert!(parse_key(&"+1".repeat(32)).is_none()); // signs aren't hex digits
         assert!(parse_key(&format!("{}0", format_key(&key))).is_none()); // 65 digits
         assert!(parse_key("").is_none());
+    }
+
+    #[test]
+    fn password_and_key_changes_keep_the_data_readable() {
+        let dir = temp_dir("changes");
+        let vault = dir.join("vault.bin");
+        let data = dir.join("passwords.bin");
+
+        let key = generate_key();
+        let original = *key;
+        create_vault(&vault, &KeyChoice::Random(key), "old password 123").unwrap();
+        let list = vec![entry("a.com", "u", "p1")];
+        save_entries_at(&data, &original, &list).unwrap();
+
+        // New password: same key, and the old password stops working
+        change_password(&vault, "old password 123", "new password 456").unwrap();
+        assert!(matches!(unlock_vault(&vault, "old password 123"), Err(VaultError::WrongPassword)));
+        assert_eq!(*unlock_vault(&vault, "new password 456").unwrap(), original);
+        assert_eq!(load_entries_at(&data, &original).unwrap().len(), 1);
+        assert!(matches!(change_password(&vault, "wrong", "x"), Err(VaultError::WrongPassword)));
+
+        // New access key: the vault key changes and the data moves to it
+        let fresh = generate_key();
+        let fresh_bytes = *fresh;
+        let returned =
+            change_access_key(&vault, &data, "new password 456", &KeyChoice::Random(fresh), &list).unwrap();
+        assert_eq!(*returned, fresh_bytes);
+        assert_eq!(*unlock_vault(&vault, "new password 456").unwrap(), fresh_bytes);
+        assert_eq!(load_entries_at(&data, &fresh_bytes).unwrap()[0].password, "p1");
+        assert!(matches!(load_entries_at(&data, &original), Err(VaultError::Corrupt)));
+
+        // A wrong password changes nothing
+        let other = generate_key();
+        assert!(matches!(
+            change_access_key(&vault, &data, "nope", &KeyChoice::Random(other), &list),
+            Err(VaultError::WrongPassword)
+        ));
+        assert_eq!(load_entries_at(&data, &fresh_bytes).unwrap().len(), 1);
+
+        // A custom key works the same way
+        let custom = KeyChoice::Custom(Zeroizing::new("correct horse battery staple".to_string()));
+        let third = change_access_key(&vault, &data, "new password 456", &custom, &list).unwrap();
+        assert_eq!(load_entries_at(&data, &third).unwrap().len(), 1);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
