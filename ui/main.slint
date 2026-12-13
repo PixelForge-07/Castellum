@@ -2000,7 +2000,7 @@ component SettingsPage inherits Rectangle {
             ChoiceChip { u: root.u; x: u * 3;  y: u * 18.4; width: u * 15; label: "Small";       selected: root.ui-scale-percent == 85;  clicked => { root.scale-clicked(85); } }
             ChoiceChip { u: root.u; x: u * 19; y: u * 18.4; width: u * 15; label: "Normal";      selected: root.ui-scale-percent == 100; clicked => { root.scale-clicked(100); } }
             ChoiceChip { u: root.u; x: u * 35; y: u * 18.4; width: u * 15; label: "Large";       selected: root.ui-scale-percent == 115; clicked => { root.scale-clicked(115); } }
-            ChoiceChip { u: root.u; x: u * 51; y: u * 18.4; width: u * 15; label: "Extra large"; selected: root.ui-scale-percent == 130; clicked => { root.scale-clicked(130); } }
+            //ChoiceChip { u: root.u; x: u * 51; y: u * 18.4; width: u * 15; label: "Extra large"; selected: root.ui-scale-percent == 130; clicked => { root.scale-clicked(130); } }
 
             // ---- Security ----
             Text { x: u * 3; y: u * 25.4; text: "Security"; font-size: u * 1.7; font-weight: 700; color: Theme.on-dark; }
