@@ -1964,13 +1964,6 @@ component SettingsPage inherits Rectangle {
     callback change-key-clicked();
     callback lock-clicked();
 
-    Text {
-        x: 0; y: u * 1.2;
-        text: "Settings";
-        font-size: u * 2.4;
-        color: Theme.ink;
-    }
-
     Rectangle {
         x: 0; y: u * 5.4;
         width: root.width;
@@ -2000,6 +1993,7 @@ component SettingsPage inherits Rectangle {
             ChoiceChip { u: root.u; x: u * 3;  y: u * 18.4; width: u * 15; label: "Small";       selected: root.ui-scale-percent == 85;  clicked => { root.scale-clicked(85); } }
             ChoiceChip { u: root.u; x: u * 19; y: u * 18.4; width: u * 15; label: "Normal";      selected: root.ui-scale-percent == 100; clicked => { root.scale-clicked(100); } }
             ChoiceChip { u: root.u; x: u * 35; y: u * 18.4; width: u * 15; label: "Large";       selected: root.ui-scale-percent == 115; clicked => { root.scale-clicked(115); } }
+            //Removed due to bug caused by it, still here as a reminder/so I can edit in the future if I decide
             //ChoiceChip { u: root.u; x: u * 51; y: u * 18.4; width: u * 15; label: "Extra large"; selected: root.ui-scale-percent == 130; clicked => { root.scale-clicked(130); } }
 
             // ---- Security ----

@@ -1,5 +1,7 @@
 //! Finds external drives (USB sticks, external disks) that Castellum can use for transfers.
 
+use std::ffi::OsStr;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use sysinfo::Disks;
@@ -41,9 +43,9 @@ pub fn find_external_drives() -> Vec<Drive> {
     for disk in &disks {
         let mount = disk.mount_point().to_path_buf();
 
-        // Drives flagged removable, plus anything the desktop mounted in the usual place for
-        // plugged-in drives (external hard disks often aren't flagged as removable)
-        if !(disk.is_removable() || mounted_like_external(&mount)) {
+        // Only drives that really are external, and never the one that holds the computer's
+        // own files (which includes Castellum's data folder)
+        if !(disk.is_removable() || on_external_hardware(disk.name())) || holds_app_data(&mount) {
             continue;
         }
         // The same drive can be listed twice (bind mounts)
@@ -71,15 +73,64 @@ pub fn find_external_drives() -> Vec<Drive> {
     found
 }
 
-/// Where each system normally mounts drives you plug in.
-fn mounted_like_external(mount: &Path) -> bool {
-    if cfg!(target_os = "linux") {
-        mount.starts_with("/media") || mount.starts_with("/run/media")
-    } else if cfg!(target_os = "macos") {
-        mount.starts_with("/Volumes")
-    } else {
-        false
+/// The drive that holds Castellum's own data folder is the computer's own disk.
+fn holds_app_data(mount: &Path) -> bool {
+    crate::vault::vault_path().starts_with(mount)
+}
+
+/// Linux: is this device a USB drive or removable media? This asks the kernel what the
+/// hardware really is, instead of guessing from where the desktop mounted it (internal
+/// partitions opened in the file manager are mounted in the same place as USB sticks).
+/// If it can't tell, the answer is no, so an unknown drive is never offered.
+#[cfg(target_os = "linux")]
+fn on_external_hardware(device: &OsStr) -> bool {
+    // Follow links such as /dev/mapper/... to the real device, e.g. /dev/dm-0
+    let path = Path::new(device);
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let name = match resolved.file_name() {
+        Some(n) => n.to_string_lossy().into_owned(),
+        None => return false,
+    };
+    block_device_is_external(&name, 0)
+}
+
+#[cfg(target_os = "linux")]
+fn block_device_is_external(name: &str, depth: u8) -> bool {
+    let Ok(real) = fs::canonicalize(format!("/sys/class/block/{name}")) else {
+        return false;
+    };
+
+    // Encrypted and LVM volumes sit on top of real devices; look at those
+    if depth < 3 {
+        if let Ok(entries) = fs::read_dir(real.join("slaves")) {
+            let below: Vec<String> = entries
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            if !below.is_empty() {
+                return below.iter().any(|n| block_device_is_external(n, depth + 1));
+            }
+        }
     }
+
+    // A partition's folder sits inside its disk's folder
+    let disk_dir = if real.join("partition").exists() {
+        real.parent().map(Path::to_path_buf).unwrap_or_else(|| real.clone())
+    } else {
+        real.clone()
+    };
+
+    let removable = fs::read_to_string(disk_dir.join("removable"))
+        .map(|text| text.trim() == "1")
+        .unwrap_or(false);
+    let on_usb = real.to_string_lossy().contains("/usb");
+    removable || on_usb
+}
+
+/// Other systems: only drives the system itself flags as removable are offered.
+#[cfg(not(target_os = "linux"))]
+fn on_external_hardware(_device: &OsStr) -> bool {
+    false
 }
 
 fn human_size(bytes: u64) -> String {
