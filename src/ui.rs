@@ -256,10 +256,9 @@ fn wipe_if_ours(w: &MainWindow, copied: &RefCell<Option<Zeroizing<String>>>) {
     w.invoke_reset_clipboard_bridge();
 
     if current.is_empty() || current.as_str() == mine.replace('\n', " ") {
-        put_on_clipboard(w, "(cleared)");
+        put_on_clipboard(w, "​");
     }
 }
-
 pub fn run() -> Result<(), slint::PlatformError> {
     let window = MainWindow::new()?;
 
